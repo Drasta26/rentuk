@@ -6,15 +6,22 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+// A stand-in Premium key for the test only: the served lib.js gets its public half, and codes are made with its private half.
+const require = createRequire(import.meta.url);
+const lib = require(join(ROOT, 'lib.js'));
+const testKey = await crypto.subtle.exportKey('jwk', (await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify'])).privateKey);
+const testCode = await lib.makePremiumCode(testKey, 99, '2026-12-18');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 const server = createServer(async (req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
   try {
-    const body = await readFile(join(ROOT, path === '/' || path === '\\' ? 'index.html' : path));
+    let body = await readFile(join(ROOT, path === '/' || path === '\\' ? 'index.html' : path));
+    if (/[\\/]lib\.js$/.test(path)) body = String(body).replace(/const PREMIUM_PUBLIC = [^;]*;/, `const PREMIUM_PUBLIC = { x: '${testKey.x}', y: '${testKey.y}' };`);
     res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'text/html' }).end(body);
   } catch (e) { res.writeHead(404).end('not found'); }
 });
@@ -110,7 +117,7 @@ await step('demo: Sort it on overdue rent opens the payment form, even after vie
   await t.ctx.close();
 });
 
-await step('Tax is Premium: locked until unlocked on trust, then the tax summary opens', async () => {
+await step('Tax is Premium: a wrong code is refused, a signed code unlocks, then the tax summary opens', async () => {
   const t = await open('index.html?setup');
   await t.page.fill('#wz-name', 'Premium house');
   for (let i = 0; i < 4; i++) { await t.page.click('.wizard-next'); await t.page.waitForTimeout(200); }
@@ -119,12 +126,33 @@ await step('Tax is Premium: locked until unlocked on trust, then the tax summary
   await t.page.click('[data-money="tax"]');
   assert.equal(await t.page.locator('[data-action="tax-summary"]').count(), 0, 'locked at first');
   await t.page.click('[data-action="premium"]');
+  await t.page.fill('#pm-code', testCode.slice(0, -4) + 'AAAA');
   await t.page.click('#pm-unlock');
   await t.page.waitForTimeout(300);
+  assert.match(await t.page.locator('#pm-msg').innerText(), /didn’t work/);
+  await t.page.fill('#pm-code', testCode);
+  await t.page.click('#pm-unlock');
+  await t.page.waitForTimeout(400);
+  await t.page.click('#alert-ok');
   await t.page.click('[data-action="tax-summary"]');
   assert.match(await t.page.locator('.pv-doc').innerText(), /Rental income summary/);
+  await t.page.reload();
+  await t.page.waitForTimeout(800);
+  await tab(t.page, 'Money');
+  await t.page.click('[data-money="tax"]');
+  assert.equal(await t.page.locator('[data-action="tax-summary"]').count(), 1, 'still unlocked after reload');
   assert.deepEqual(t.problems, []);
   assert.deepEqual(t.outside, []);
+  await t.ctx.close();
+});
+
+await step('an unlock link from the email unlocks and is removed from the address', async () => {
+  const t = await open('index.html?unlock=' + encodeURIComponent(testCode));
+  await t.page.waitForTimeout(400);
+  assert.match(await t.page.locator('.sheet').innerText(), /Premium is unlocked on this device/);
+  assert.doesNotMatch(t.page.url(), /unlock=/);
+  assert.equal(await t.page.evaluate(() => localStorage.getItem('rentukPremiumCode')), testCode);
+  assert.deepEqual(t.problems, []);
   await t.ctx.close();
 });
 
