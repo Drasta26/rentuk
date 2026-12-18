@@ -636,25 +636,10 @@ body::before {
 .chat-intro .fine svg { width: 14px; height: 14px; vertical-align: -2px; color: var(--ok); }
 .chat-avatar-lg { border-radius: 50%; box-shadow: 0 0 0 4px #fff, 0 0 0 7px rgba(14, 165, 233, 0.5), 0 18px 34px -12px rgba(79, 70, 229, 0.6); }
 .bubble-note { align-self: center; max-width: 94%; font-size: 0.85rem; color: #0b3a5e; background: #e0f2fe; border: 1px solid rgba(2, 132, 199, 0.3); }
-.chat-mic { width: 50px; height: 50px; border-radius: 16px; display: grid; place-items: center; flex-shrink: 0; color: #0284c7;
-  background: rgba(255, 255, 255, 0.9); border: 1px solid var(--glass-line); }
-.chat-mic svg { width: 22px; height: 22px; }
-.chat-mic.on { color: #fff; background: linear-gradient(135deg, #0ea5e9, #4f46e5); animation: pulse-mic 1.2s ease-in-out infinite; }
-@keyframes pulse-mic { 50% { box-shadow: 0 0 0 8px rgba(14, 165, 233, 0.18); } }
 .chat-send svg { width: 22px; height: 22px; }
-.chat-mic svg { width: 22px; height: 22px; }
-.chat-mic.on, .chat-top .icon-btn.on { background: var(--brand-solid); color: #fff; border-color: transparent; }
 .chat-top .icon-btn svg { width: 22px; height: 22px; }
 
-/* Chat: voice and video are coming soon */
-.soon-row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
-.soon-pill { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 0.8rem; font-weight: 700; color: #0b3a5e;
-  background: linear-gradient(150deg, rgba(186, 230, 253, 0.9), rgba(255, 255, 255, 0.8)); border: 1px dashed rgba(2, 132, 199, 0.45); }
-.soon-pill svg { width: 16px; height: 16px; color: #0284c7; }
-.soon-pill em { font-style: normal; font-weight: 600; color: #4338ca; }
-.soon-big { font-weight: 800; font-size: 1.05rem; color: var(--brand-text) !important; }
-.chat-dock .soon-row { justify-content: flex-start; }
-.chat-foot .fine svg { width: 12px; height: 12px; vertical-align: -1px; margin-right: 3px; }
+.chat-dock .chat-foot .fine svg { width: 12px; height: 12px; vertical-align: -1px; margin-right: 3px; }
 /* Keep the install hint out of the way while setup, a sheet, a dialog or the chat is open. */
 body:has(.wizard-overlay, .sheet-overlay, #chat-screen, #custom-alert) :is(#pwa-install, #backup-nudge) { display: none; }
 
@@ -1039,9 +1024,7 @@ html::before {
 @keyframes par-far  { to { transform: translate3d(-2%, 1.5%, 0) scale(1.03); } }
 @keyframes par-mid  { to { transform: translate3d(-4%, 3%, 0) scale(1.05); } }
 @keyframes par-near { to { transform: translate3d(-7%, 5%, 0) scale(1.08); } }
-.chat-dock .soon-pill { white-space: nowrap; gap: 5px; padding: 6px 10px; }
-@media (max-width: 380px) { .chat-dock .soon-pill { font-size: 0.72rem; } }
-
+.chat-dock @media (max-width: 380px) { .chat-dock 
 /* ---- Restore guide ---- */
 .restore-guide { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 12px; }
 .restore-guide li { display: flex; align-items: center; gap: 12px; font-size: 0.95rem; line-height: 1.35; }

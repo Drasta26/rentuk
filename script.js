@@ -129,9 +129,6 @@ document.addEventListener('DOMContentLoaded', function() {
     trash: svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>'),
     down: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
     up: svg('<path d="M12 16V5M7 10l5-5 5 5M5 20h14"/>'),
-    video: svg('<rect x="3" y="6" width="13" height="12" rx="3"/><path d="M16 10.5l5-3v9l-5-3z"/>'),
-    mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
-    speaker: svg('<path d="M4 10v4h3l5 4V6L7 10z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>'),
     send: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
     doc: svg('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h4"/>'),
     report: svg('<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 16v-3M12 16V9M16 16v-5"/>'),
@@ -1495,56 +1492,6 @@ document.addEventListener('DOMContentLoaded', function() {
     return { content: kept.length ? kept : [{ type: 'text', text: '(no answer)' }], text: text + (data.stop_reason === 'max_tokens' ? '\n\n(Answer cut short.)' : '') };
   }
 
-  const COMING_SOON = `<div class="soon-row" aria-label="Coming soon">
-      <span class="soon-pill">${ICON.video}Video chat <em>Premium · coming soon</em></span>
-    </div>`;
-
-  // ---- Voice chat (Premium): the phone's own speech tools, British English. Nothing new is sent by RentUK:
-  // the spoken question becomes ordinary chat text. The browser itself may send speech to its maker (Apple, Google)
-  // to turn it into text, which the landlord is told before the microphone is first used.
-  const VOICE_OK = 'rentukVoiceOk', VOICE_ALOUD = 'rentukVoiceAloud';
-  const Recogniser = window.SpeechRecognition || window.webkitSpeechRecognition || null;
-  const canSpeak = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
-  // A British woman's voice where the device has one. Best first: natural voices, then any named as female,
-  // then the plainer built-in ones. Known men's voices are never picked while another British voice exists.
-  const WOMEN = [/google uk english female/i, /serena/i, /kate/i, /stephanie/i, /martha/i, /sonia/i, /libby/i, /maisie/i,
-    /hazel/i, /susan/i, /female|woman/i, /shelley/i, /sandy/i, /flo\b/i];
-  const MEN = /\bmale\b|daniel|arthur|oliver|malcolm|jamie|ryan|thomas|george|rocko|reed|eddy|grandpa|aaron|gordon/i;
-  function pickBritishVoice(all) {
-    const gb = (all || []).filter(v => /^en[-_]GB/i.test(v.lang));
-    for (const re of WOMEN) { const v = gb.find(x => re.test(x.name) && !/\bmale\b/i.test(x.name)); if (v) return v; }
-    return gb.find(v => !MEN.test(v.name)) || gb[0] || null;
-  }
-  function britishVoice() { return pickBritishVoice(canSpeak ? window.speechSynthesis.getVoices() : []); }
-  // Browsers load the voice list late; ask early so the first answer is not read in the default (often a man's) voice.
-  if (canSpeak) {
-    try { window.speechSynthesis.getVoices(); window.speechSynthesis.addEventListener('voiceschanged', () => window.speechSynthesis.getVoices()); } catch (e) { /* no voice list */ }
-  }
-  function voicesReady() {
-    return new Promise(done => {
-      if (!canSpeak || window.speechSynthesis.getVoices().length) return done();
-      let over = false;
-      const end = () => { if (!over) { over = true; done(); } };
-      try { window.speechSynthesis.addEventListener('voiceschanged', end, { once: true }); } catch (e) { /* older browsers */ }
-      setTimeout(end, 1200);
-    });
-  }
-  function stopSpeaking() { speakTurn++; if (canSpeak) window.speechSynthesis.cancel(); }
-  let speakTurn = 0;
-  function speak(text) {
-    if (!canSpeak || !text) return;
-    stopSpeaking();
-    const turn = ++speakTurn;
-    voicesReady().then(() => {
-      if (turn !== speakTurn) return;
-      const u = new window.SpeechSynthesisUtterance(String(text).slice(0, 4000));
-      const v = britishVoice();
-      try { if (v) u.voice = v; } catch (e) { /* keep the phone's default voice */ }
-      u.lang = 'en-GB';
-      window.speechSynthesis.speak(u);
-    });
-  }
-
   function openChat(p) {
     closeSheet();
     const old = document.getElementById('chat-screen');
@@ -1557,11 +1504,10 @@ document.addEventListener('DOMContentLoaded', function() {
         <button class="icon-btn" id="c-back" aria-label="Close chat">${ICON.back}</button>
         <img src="icons/assistant.svg" alt="" width="40" height="40" class="chat-avatar">
         <div class="grow"><h3>RentUK Assistant</h3><p>AI assistant · powered by Claude</p></div>
-        ${canSpeak ? `<button class="icon-btn" id="c-aloud" aria-pressed="false" aria-label="Read answers aloud">${ICON.speaker}</button>` : ''}
       </header>
       <div class="chat-body" id="c-body"></div>`;
     document.body.appendChild(el);
-    const close = () => { stopSpeaking(); if (el.stopListening) el.stopListening(); el.remove(); };
+    const close = () => el.remove();
     makeDialog(el, close);
     el.querySelector('#c-back').onclick = close;
     const body = el.querySelector('#c-body');
@@ -1577,10 +1523,8 @@ document.addEventListener('DOMContentLoaded', function() {
     body.innerHTML = `
       <div class="chat-log" id="c-log" aria-live="polite"></div>
       <div class="chat-dock">
-        ${COMING_SOON}
         <div class="chat-input">
           <textarea id="c-q" rows="1" maxlength="2000" placeholder="Ask a landlord question" aria-label="Your question"></textarea>
-          ${Recogniser ? `<button class="btn btn-ghost chat-mic" id="c-mic" aria-pressed="false" aria-label="Speak your question">${ICON.mic}</button>` : ''}
           <button class="btn chat-send" id="c-send" aria-label="Send">${ICON.send}</button>
         </div>
         <div class="chat-foot"><span class="fine">${chatNation(p) ? `Answers use ${esc(chatNation(p))} rules (the nation is sent with your question). ` : ''}AI can make mistakes. Not legal or tax advice.</span></div>
@@ -1612,58 +1556,9 @@ document.addEventListener('DOMContentLoaded', function() {
       } else {
         chat.turns.push({ role: 'assistant', content: out.content, text: out.text });
         bubble('assistant', out.text);
-        if (aloud()) speak(out.text);
       }
       chat.busy = false; send.disabled = false; q.focus();
     };
-    // Voice (Premium). Reading aloud and the microphone are separate switches; both are off until chosen.
-    const aloud = () => hasPremium() && metaGet(VOICE_ALOUD) > 0;
-    const aloudBtn = el.querySelector('#c-aloud');
-    const showAloud = () => { if (aloudBtn) { aloudBtn.classList.toggle('on', aloud()); aloudBtn.setAttribute('aria-pressed', aloud()); } };
-    if (aloudBtn) aloudBtn.onclick = () => {
-      if (!hasPremium()) return voicePremium();
-      const on = !aloud();
-      metaSet(VOICE_ALOUD, on ? 1 : 0);
-      if (!on) stopSpeaking(); else {
-        speak('I’ll read my answers aloud.');
-        voicesReady().then(() => {
-          const v = britishVoice();
-          if (!v || !WOMEN.some(re => re.test(v.name)) || MEN.test(v.name)) bubble('assistant', 'This device has no British woman’s voice that I can use, so it reads in its own voice. You can add one in the device settings: Accessibility, then Spoken Content (or Read Aloud), then Voices, then English (UK). Then close and reopen RentUK.');
-        });
-      }
-      showAloud();
-    };
-    showAloud();
-    const voicePremium = () => { close(); premiumSheet(); };
-    const mic = body.querySelector('#c-mic');
-    if (mic) {
-      let rec = null;
-      const listening = on => { mic.classList.toggle('on', on); mic.setAttribute('aria-pressed', on); q.placeholder = on ? 'Listening… speak now' : 'Ask a landlord question'; };
-      el.stopListening = () => { if (rec) { try { rec.abort(); } catch (e) { /* already stopped */ } rec = null; } };
-      const listen = () => {
-        stopSpeaking();
-        rec = new Recogniser();
-        rec.lang = 'en-GB'; rec.interimResults = false; rec.maxAlternatives = 1;
-        rec.onresult = e => { const said = e.results[0] && e.results[0][0] ? e.results[0][0].transcript.trim() : ''; if (said) { q.value = said; ask(); } };
-        rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') bubble('error', 'The microphone is switched off for RentUK. Allow it in your browser settings, or type your question.'); else if (e.error !== 'aborted' && e.error !== 'no-speech') bubble('error', 'I couldn’t hear that. Try again, or type your question.'); };
-        rec.onend = () => { rec = null; listening(false); };
-        try { rec.start(); listening(true); } catch (e) { rec = null; listening(false); }
-      };
-      mic.onclick = () => {
-        if (!hasPremium()) return voicePremium();
-        if (rec) return el.stopListening();
-        if (chat.busy) return;
-        if (metaGet(VOICE_OK) > 0) return listen();
-        // Asked once, before the microphone is first used.
-        openSheet('Turn on voice?', `
-          <p class="story">Voice uses your phone’s own speech tools. To turn speech into text, your browser may send what you say to its maker (for example Apple or Google). RentUK itself only receives the words, the same as if you had typed them.</p>
-          <p class="story">Please don’t say names, addresses or other personal details.</p>
-          <div class="sheet-actions"><button class="btn btn-quiet" id="v-no">Not now</button><button class="btn" id="v-yes">Turn on voice</button></div>`, s2 => {
-          s2.querySelector('#v-no').onclick = closeSheet;
-          s2.querySelector('#v-yes').onclick = () => { metaSet(VOICE_OK, 1); closeSheet(); listen(); };
-        });
-      };
-    }
     send.onclick = ask;
     q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } });
     q.focus();
@@ -1689,7 +1584,7 @@ document.addEventListener('DOMContentLoaded', function() {
     openSheet('Privacy notice', `
       <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it. Backups, reports and exports are made only when you choose, and you can protect a backup file with a password that never leaves your device; reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
       <p class="story"><strong>No tracking.</strong> No accounts, cookies, adverts or trackers, and no analytics code in the app. The browser’s own storage is used only to make the app work. The app’s pages are delivered by GitHub and Cloudflare. Like any website host, they handle your internet (IP) address to send you the pages. Cloudflare counts visits on its own servers and shows us totals only, such as how many visits the site had. We cannot see who visited, and nothing you enter in the app is sent.</p>
-      <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat. If you turn on voice, it uses your phone’s own speech tools: your browser may send what you say to its maker (for example Apple or Google) to turn it into text, and answers are read aloud on your device.</p>
+      <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat.</p>
       <p class="story"><strong>If you support RentUK or buy Premium.</strong> Payments go through Ko-fi, which handles your card details; we never see them. Ko-fi shares the name and email you give it with us, and we use your email only to send your Premium code and to reply. The code holds only a serial number and the day it was made. It is checked on your device, and nothing is sent to us when you unlock.</p>
       <p class="story"><strong>If you email us.</strong> Your message reaches us through a forwarding service (addy.io), which hides our address. We use your email address and message only to reply, and delete them if you ask.</p>
       <p class="story"><strong>Questions or requests.</strong> Use “Email us” under Menu → Feedback.</p>

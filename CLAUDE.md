@@ -125,8 +125,12 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - If the device has no British woman's voice, the chat says so once and how to add one (Accessibility → Spoken Content / Read Aloud → Voices → English (UK)). Web pages cannot ship their own voice; a realistic one needs the paid cloud route the owner deferred.
 
 ## Premium codes (18 Dec 2026, version 2026-12-18.9; owner chose "signed code, checked on phone")
-- Owner rule: no trust-based unlock; a payer enters a code. No server: codes are ECDSA P-256 signatures made on the owner's computer (`node scripts/premium-codes.mjs init`, once, then `make [n]`). The private key lives in `~/.rentuk/premium-private-key.json`, never in the repo; `init` writes only the public key into `PREMIUM_PUBLIC` in `lib.js`. Until that is released, no code can unlock Premium (the sheet says codes aren't switched on yet).
+- Owner rule: no trust-based unlock; a payer enters a code. No server: codes are ECDSA P-256 signatures made on the owner's computer (`node scripts/premium-codes.mjs init`, once, then `make [n]`). The private key lives in `~/.rentuk/premium-private-key.json`, never in the repo; `init` writes only the public key into `PREMIUM_PUBLIC` in `lib.js`. The owner ran `init` on 18 Dec 2026; the public key was released in version 2026-12-18.10.
 - Code `RUK1-` + 95 characters: version, 32-bit serial, issue day, signature. No name or email. `checkPremiumCode` accepts spaces, line breaks or a whole `?unlock=` link. The app stores the code in `rentukPremiumCode` (not in backups; Delete all leaves it) and re-checks it on each start.
 - A leaked code: add its serial to `PREMIUM_REVOKED` in `lib.js` and release. Serials and dates are logged in `~/.rentuk/premium-codes.csv`. A shared code keeps working until revoked; only a server could stop that, which the foundation avoids.
 - Unlock links open in the browser, not in a home-screen app on iPhone (separate storage), so emails should give the code to paste too. See `PREMIUM.md`.
 - Both privacy notices say Ko-fi shares the supporter's name and email, used only to send the code and reply, and that the code is checked on the device.
+
+## Voice and video chat removed (18 Dec 2026, version 2026-12-18.10; owner: "remove the voice and video chat for now")
+- Removed the microphone button, "Read answers aloud", the voice consent sheet, `pickBritishVoice`/`speak`, the "Video chat · Premium · coming soon" label, their icons and styles, and the voice lines in both privacy notices. The voice notes above are history only. Premium is now the tax calculator, tax summary and accountant export.
+- To bring voice back later, see git history (PRs 16 and 19).
