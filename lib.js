@@ -572,7 +572,33 @@
     return !lastBackup || now - lastBackup >= 30 * DAY_MS;
   }
 
-  const RentUKLib = { rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  // ---- Optional password on a backup file (off by default) ----
+  // AES-256-GCM, key from the password with PBKDF2-SHA-256. Done on the device with the browser's own Web Crypto;
+  // the password is never stored or sent anywhere. A forgotten password cannot be recovered by anyone.
+  const BACKUP_KDF_ROUNDS = 600000;
+  const subtle = () => (root.crypto || globalThis.crypto).subtle;
+  const b64 = bytes => { let t = ''; new Uint8Array(bytes).forEach(b => { t += String.fromCharCode(b); }); return btoa(t); };
+  const unb64 = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+  async function backupKey(password, salt, rounds) {
+    const base = await subtle().importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+    return subtle().deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  }
+  const isLockedBackup = o => !!o && typeof o === 'object' && o.rentukLocked === 1;
+  async function lockBackup(jsonText, password, rounds = BACKUP_KDF_ROUNDS) {
+    const c = root.crypto || globalThis.crypto;
+    const salt = c.getRandomValues(new Uint8Array(16)), iv = c.getRandomValues(new Uint8Array(12));
+    const data = await subtle().encrypt({ name: 'AES-GCM', iv }, await backupKey(password, salt, rounds), new TextEncoder().encode(jsonText));
+    return JSON.stringify({ rentukLocked: 1, note: 'RentUK backup protected with a password. Restore it in RentUK: Menu, Your data.', kdf: 'PBKDF2-SHA-256', rounds, salt: b64(salt), iv: b64(iv), data: b64(data) });
+  }
+  // Returns the backup text, or throws if the password is wrong or the file is damaged.
+  async function unlockBackup(locked, password) {
+    const rounds = Number(locked.rounds);
+    if (!isLockedBackup(locked) || locked.kdf !== 'PBKDF2-SHA-256' || !(rounds >= 1 && rounds <= 5000000)) throw new Error('not a RentUK protected backup');
+    const key = await backupKey(password, unb64(String(locked.salt)), rounds);
+    return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(String(locked.iv)) }, key, unb64(String(locked.data))));
+  }
+
+  const RentUKLib = { isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 
