@@ -1,7 +1,7 @@
 // Nation-aware compliance rules and honest statuses.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { complianceScore, NATION_ITEMS, cleanCompliance, STATUS_LABEL } = require('../lib.js');
+const { complianceScore, NATION_ITEMS, cleanCompliance, STATUS_LABEL, rulesAgeDays } = require('../lib.js');
 const { NATION_RULES, VERIFIED } = require('../rules.js');
 
 const keys = n => NATION_ITEMS(n).map(i => i.key);
@@ -37,7 +37,7 @@ test('an EPC rated below the minimum needs action even if it is in date', () => 
 });
 
 test('not applicable is left out of the score; not sure shows as unable to verify', () => {
-  const base = { eicr: '2025-01-01', epc: '2020-01-01', deposit: true, alarms: true, rightToRent: true, rraInfo: true, licence: 'na', legionella: true };
+  const base = { eicr: '2025-01-01', epc: '2020-01-01', deposit: true, alarms: true, rightToRent: true, rraInfo: true, licence: 'na', legionella: true, prsRegister: 'na', ico: '2026-06-01' };
   const noGas = complianceScore({ ...base, gas: 'na' }, '2026-11-18', 'england');
   assert.equal(noGas.items.find(i => i.key === 'gas').status, 'na');
   assert.equal(noGas.score, 100);
@@ -80,6 +80,29 @@ test('every rule has a label, plain-English detail and an https source; rules ar
     }
     assert.ok(Array.isArray(r.upcoming), n);
   }
+});
+
+test('the rules date is readable and nothing listed as upcoming is dated before it', () => {
+  const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  const iso = (d, m, y) => `${y}-${String(months.indexOf(m) + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const v = /^(\d{1,2}) (\w+) (\d{4})$/.exec(VERIFIED);
+  assert.ok(v && months.includes(v[2]), 'VERIFIED must look like 18 December 2026');
+  const checked = iso(v[1], v[2], v[3]);
+  assert.equal(rulesAgeDays(checked), 0);
+  assert.equal(rulesAgeDays('2099-01-01') > 30, true);
+  // A future event ("opens", "until", "from", "by" a date) that is already in the past means the list is stale.
+  const future = new RegExp(`(?:opens|until|[Ff]rom|by) (\\d{1,2}) (${months.join('|')}) (\\d{4})`, 'g');
+  for (const [n, r] of Object.entries(NATION_RULES)) {
+    for (const line of r.upcoming) {
+      for (const m of line.matchAll(future)) assert.ok(iso(m[1], m[2], m[3]) >= checked, `${n}: "${line}" is already in the past`);
+    }
+  }
+});
+
+test('the ICO fee is a check in every nation and England has the rental property register', () => {
+  for (const n of Object.keys(NATION_RULES)) assert.ok(keys(n).includes('ico'), n);
+  assert.ok(keys('england').includes('prsRegister'));
+  assert.ok(!keys('wales').includes('prsRegister'));
 });
 
 test('cleanCompliance keeps answers for keys used by any nation', () => {

@@ -436,7 +436,7 @@ document.addEventListener('DOMContentLoaded', function() {
         ${pager('checks', [...r.items.map(i => ({ t: 'check', i })), { t: 'head' }, ...checkDates(p).map(d => ({ t: 'date', d }))], h, 330, 70,
           x => x.t === 'check' ? row(x.i) : x.t === 'date' ? dateRow(x.d) : `
           <div class="list-head dates-head"><span>Your dates</span><button class="pill-btn" data-action="calendar">${ICON.dates}Add to calendar</button></div>`)}
-        <p class="fine">${esc(nationName(p))} rules, checked against official sources on ${esc(RentUKLib.RULES_VERIFIED)}. Based on what you record: a guide, not legal advice. <button class="link-btn inline" data-action="upcoming">What’s changing</button></p>`;
+        <p class="fine">${esc(nationName(p))} rules, checked against official sources on ${esc(RentUKLib.RULES_VERIFIED)}${rulesStale()}. Based on what you record: a guide, not legal advice. <button class="link-btn inline" data-action="upcoming">What’s changing</button></p>`;
     },
 
     money(p, h) {
@@ -1275,12 +1275,13 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  // ---- Helpful resources: official pages only (each link checked on 17 Nov 2026) ----
+  // ---- Helpful resources: official pages only (each link checked on 17 Nov 2026; the register link on 18 Dec 2026) ----
   const RESOURCES = [
     ['Renting', [
       ['house', 'Renting out your property', 'https://www.gov.uk/renting-out-a-property'],
       ['house', 'Private renting', 'https://www.gov.uk/private-renting'],
       ['clipboard', "Renters' Rights Act information sheet", 'https://www.gov.uk/government/publications/the-renters-rights-act-information-sheet-2026'],
+      ['clipboard', 'Register your rental property (England)', 'https://www.gov.uk/guidance/register-your-rental-property-service-guidance-for-landlords'],
       ['lock', 'Tenancy deposit protection', 'https://www.gov.uk/tenancy-deposit-protection'],
       ['user', 'Right to Rent document checks', 'https://www.gov.uk/check-tenant-right-to-rent-documents'],
       ['checks', 'Gas safety for landlords (HSE)', 'https://www.hse.gov.uk/gas/domestic/faqlandlord.htm'],
@@ -1314,11 +1315,16 @@ document.addEventListener('DOMContentLoaded', function() {
     return 'Chat is paused for now. Everything else in RentUK still works. Please try again later.';
   }
 
+  const chatNation = p => (p && properties.length ? nationName(p) : '');
+
   async function askClaude(p) {
     // Send only the latest question and the five exchanges before it, which keeps each request small.
     const recent = chat.turns.slice(-11);
     while (recent.length && recent[0].role !== 'user') recent.shift();
     const messages = recent.map(t => ({ role: t.role, content: t.content }));
+    // The only thing added to the typed questions: which UK nation the open property is in, so answers use the right rules.
+    const nation = chatNation(p);
+    if (nation && messages.length) messages[0] = { role: 'user', content: `(My rental property is in ${nation}.)\n\n${messages[0].content}` };
     let res;
     try {
       res = await fetch(CHAT_RELAY, {
@@ -1380,7 +1386,7 @@ document.addEventListener('DOMContentLoaded', function() {
           <textarea id="c-q" rows="1" maxlength="2000" placeholder="Ask a landlord question" aria-label="Your question"></textarea>
           <button class="btn chat-send" id="c-send" aria-label="Send">${ICON.send}</button>
         </div>
-        <div class="chat-foot"><span class="fine">AI can make mistakes. Not legal or tax advice.</span></div>
+        <div class="chat-foot"><span class="fine">${chatNation(p) ? `Answers use ${esc(chatNation(p))} rules (the nation is sent with your question). ` : ''}AI can make mistakes. Not legal or tax advice.</span></div>
       </div>`;
     const log = body.querySelector('#c-log'), q = body.querySelector('#c-q'), send = body.querySelector('#c-send');
     const bubble = (role, text) => {
@@ -1432,15 +1438,15 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  // Plain-English privacy notice (updated 17 Nov 2026). Keep in step with PRIVACY.md.
+  // Plain-English privacy notice (updated 18 Dec 2026). Keep in step with PRIVACY.md.
   function privacySheet() {
     openSheet('Privacy notice', `
       <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it. Backups, reports and exports are made only when you choose; reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
       <p class="story"><strong>No tracking.</strong> No accounts, cookies, analytics, adverts or trackers. The browser’s own storage is used only to make the app work.</p>
-      <p class="story"><strong>If you use the chat.</strong> Your question and the earlier questions and answers in that chat go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat.</p>
+      <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat.</p>
       <p class="story"><strong>If you email us.</strong> Your message reaches us through a forwarding service (addy.io), which hides our address. We use your email address and message only to reply, and delete them if you ask.</p>
       <p class="story"><strong>Questions or requests.</strong> Use “Email us” under Menu → Feedback.</p>
-      <p class="fine">Last updated 19 November 2026.</p>`);
+      <p class="fine">Last updated 18 December 2026.</p>`);
   }
 
   function taxInfoSheet() {
@@ -1491,6 +1497,12 @@ document.addEventListener('DOMContentLoaded', function() {
       const clear = s.querySelector('#c-clear');
       if (clear) clear.onclick = () => { closeSheet(); updateCompliance(key, ''); };
     });
+  }
+
+  // Honest about age: rules are re-checked by hand, so say so when the last check is more than 30 days old.
+  function rulesStale() {
+    const days = RentUKLib.rulesAgeDays(todayIso());
+    return days > 30 ? ` (${days} days ago, so check the official pages for anything newer)` : '';
   }
 
   function upcomingSheet() {
