@@ -711,6 +711,18 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
+  // Save a copy of a stored document. Phones (iPhone especially) ignore download links, so they get the share sheet
+  // ("Save to Files"); computers get a normal download.
+  async function saveDocCopy(d, url) {
+    const name = d.name.replace(/[^\w .-]+/g, '_') + (d.mime === 'application/pdf' ? '.pdf' : '.' + d.mime.split('/')[1]);
+    try {
+      const blob = await (await fetch(url)).blob();
+      const file = new File([blob], name, { type: d.mime });
+      if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: d.name }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  }
+
   // In-app document viewer: opens the saved PDF or photo on top of RentUK with a Back button (a new browser tab is blocked or lost on phones).
   function showDocViewer(d, url) {
     const old = document.getElementById('doc-view'); if (old) old.remove();
@@ -732,15 +744,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const onKey = e => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey);
     v.querySelector('#dv-back').onclick = close;
-    v.querySelector('#dv-save').onclick = async () => {
-      const name = d.name.replace(/[^\w .-]+/g, '_') + (isPdf ? '.pdf' : '.' + d.mime.split('/')[1]);
-      try {
-        const blob = await (await fetch(url)).blob();
-        const file = new File([blob], name, { type: d.mime });
-        if (window.matchMedia('(pointer: coarse)').matches && navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: d.name }); return; }
-      } catch (e) { if (e && e.name === 'AbortError') return; }
-      const a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
-    };
+    v.querySelector('#dv-save').onclick = () => saveDocCopy(d, url);
     v.querySelector('#dv-back').focus();
   }
 
@@ -762,10 +766,7 @@ document.addEventListener('DOMContentLoaded', function() {
         } catch (e) { showCustomAlert('Couldn’t open the file storage in this browser.', 'File not available'); }
       };
       s.querySelector('#do-open').onclick = () => withFile(url => { closeSheet(); showDocViewer(d, url); });
-      s.querySelector('#do-save').onclick = () => withFile(url => {
-        const a = document.createElement('a'); a.href = url; a.download = d.name.replace(/[^\w .-]+/g, '_') + (d.mime === 'application/pdf' ? '.pdf' : '.' + d.mime.split('/')[1]);
-        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
-      });
+      s.querySelector('#do-save').onclick = () => withFile(async url => { await saveDocCopy(d, url); setTimeout(() => URL.revokeObjectURL(url), 60000); });
       s.querySelector('#do-del').onclick = () => {
         openSheet('Delete this document?', `<p class="story">${esc(d.name)} will be removed from this device. This can’t be undone.</p>
           <div class="sheet-actions"><button class="btn btn-quiet" id="dd-no">Cancel</button><button class="btn btn-danger" id="dd-yes">Delete</button></div>`, s2 => {

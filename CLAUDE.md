@@ -58,9 +58,9 @@ Double-click `index.html` (opens in the default browser), or run `python3 -m htt
 - Independent review fixes (19 Nov): tenancies without a tracking date start tracking on first load (no false arrears); rent changes keep a history; a fixed-term end does not stop rent (only End tenancy); Scotland deposit deadline from tenancy start; local dates not UTC; restore replaces all lists and removes orphan files; documents open in a new tab; preview says nothing is saved.
 
 ## Open gaps
-- No browser (end-to-end) tests or CI yet.
+- Browser smoke test and CI added 18 Dec 2026 (see batch 4 below). Not yet tested on a real iPhone or Android phone, or with a screen reader.
 - `script.js` is one large file; splitting into modules is on the roadmap.
-- Compliance rules for all four UK nations were checked against official sources on 18 Nov 2026 (see rules.js). Could not verify: formal withdrawal of How to Rent; final England written-statement content; Wales security-deposit cap; NI notice-to-quit periods and any NI legionella duty. Re-check before each release.
+- Compliance rules for all four UK nations were last checked against official sources on 18 Dec 2026 (see rules.js and the batch 2 notes below for what could not be verified). Re-check weekly and before each release (owner rule, 18 Dec 2026).
 - Reminder dates and compliance items are informational only; they are not legal advice on landlord obligations.
 - Hosted on GitHub Pages since 5 Nov 2026, at https://rentuk.bimuti.com/ since 19 Nov 2026 (custom domain via the `CNAME` file; DNS on Cloudflare, DNS only). The old https://drasta26.github.io/rentuk/ address redirects there. Every push to `main` goes live.
 
@@ -95,3 +95,10 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Setup wizard: "Not applicable" for the checks that allow it (tick box under a date; Yes/No buttons cycle No, Yes, N/A); heading says "Your checks score"; emoji replaced by the app's line icons.
 - Smallest figures labels slightly larger (0.6–0.66rem to 0.68–0.72rem).
 - No layout or look changes: owner rule (18 Dec 2026) is tidy-ups and fixes only, no redesign.
+
+## Tests on every change and clean-up, batch 4 (18 Dec 2026, version 2026-12-18.4)
+- `.github/workflows/tests.yml`: on every pull request and push to `main`, runs `npm test` then the browser smoke test. It deploys nothing.
+- `npm run e2e` (`tests/e2e/smoke.mjs`): headless Chromium at 390x844 and 320x568 with the date fixed. Covers the landing page, the full setup wizard and reload, every tab in demo mode, Sort it on overdue rent, and the chat request body. Fails on any console error or any request to another site. Needs Playwright (`npm install --no-save playwright`, then `npx playwright install chromium`); `npm test` still needs no packages.
+- Documents: "Save a copy" on the document sheet uses the phone share sheet (as the viewer already did), because iPhones ignore download links.
+- Removed unused `.own-key` styles. Added `robots.txt` pointing at the sitemap.
+- Not done, waiting on the owner: backup encryption (undecided), Open costs page (needs real figures), SEO pages, removing the "Voice and video chat" and "Premium" labels.
