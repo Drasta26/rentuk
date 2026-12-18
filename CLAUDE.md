@@ -62,7 +62,7 @@ Double-click `index.html` (opens in the default browser), or run `python3 -m htt
 - `script.js` is one large file; splitting into modules is on the roadmap.
 - Compliance rules for all four UK nations were last checked against official sources on 18 Dec 2026 (see rules.js and the batch 2 notes below for what could not be verified). Re-check weekly and before each release (owner rule, 18 Dec 2026).
 - Reminder dates and compliance items are informational only; they are not legal advice on landlord obligations.
-- Hosted on GitHub Pages since 5 Nov 2026, at https://rentuk.bimuti.com/ since 19 Nov 2026 (custom domain via the `CNAME` file; DNS on Cloudflare, DNS only). The old https://drasta26.github.io/rentuk/ address redirects there. Every push to `main` goes live.
+- Hosted on GitHub Pages since 5 Nov 2026, at https://rentuk.bimuti.com/ since 19 Nov 2026 (custom domain via the `CNAME` file; DNS on Cloudflare, proxied, SSL mode Full (strict); seen 18 Dec 2026). The old https://drasta26.github.io/rentuk/ address redirects there. Every push to `main` goes live.
 
 ## Foundation (applies to all of Asta's apps; adopted 1 Nov 2026)
 Tagline: "Your app. Your data. Your choice."
@@ -113,3 +113,8 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Premium features: Tax calculator (Money → Tax, locked until unlocked), Tax summary (`taxSummary` in `lib.js`, printable page of rent received and costs by category for the tax year plus the full-year estimate), Export for accountant, and voice chat.
 - Voice chat (owner chose the free route): the phone's own speech tools, British English (`britishVoice()` prefers a woman's en-GB voice where the phone names one; quality depends on the phone). Microphone button beside Send and a "Read answers aloud" button in the chat header, both off until chosen. A sheet explains, before first use, that the browser may send speech to its maker (Apple, Google) to turn it into text; both privacy notices say the same. RentUK and the relay only ever receive the words as normal chat text. Not tested on a real phone.
 - Not built: a realistic cloud voice and a video face. Both need a paid outside provider, the owner's account, a relay change and a privacy-notice change; the owner chose "free ones now" on 18 Dec 2026. The chat still shows "Video chat · Premium · coming soon".
+
+## Relay live and visit counts (18 Dec 2026, version 2026-12-18.7; owner approved both)
+- Relay: the batch 1 code (`relay/worker.mjs`, same bytes as `main`) was deployed through the Cloudflare dashboard on 18 Dec 2026, and `ALLOWED_ORIGINS` there is now only `https://rentuk.bimuti.com`. The binding is named `RATE_LIMITER`. Checked live from the site: a badly shaped chat is refused (400) and a real question is answered (200). The dashboard editor mangles typed code unless auto-closing brackets, auto-indent and suggestions are turned off in its settings first.
+- Visit counts (owner chose "count at Cloudflare, no script"): the site was already behind the Cloudflare proxy, so Cloudflare's own dashboard (bimuti.com → Analytics) shows totals. No analytics script is in the app and none may be added. Both privacy notices now say that GitHub and Cloudflare deliver the pages and that Cloudflare shows visit totals only.
+- Still to do in a later relay update (needs the owner's approval): the relay's system prompt still says the law was checked on 18 November 2026 and that the England register is "not yet in force".

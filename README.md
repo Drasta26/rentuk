@@ -53,7 +53,7 @@ npm test
 
 ## Data and privacy
 Full notice: [PRIVACY.md](PRIVACY.md) (also in the app under More → About).
-- Your property data stays in your browser on your device. We never receive it. No accounts, analytics or trackers.
+- Your property data stays in your browser on your device. We never receive it. No accounts or trackers, and no analytics code in the app (Cloudflare, which delivers the site, shows us visit totals only).
 - Optional Ask RentUK chat: if you use it, the questions you type pass through our small chat relay to Anthropic, the maker of Claude. You need no account or key. The relay never logs or stores them, and we never see them.
 - Use **Export** to save a backup file and **Import** to restore it or move to another browser.
 - **Delete all my data** (More → Your data, type DELETE to confirm) removes everything RentUK keeps on this device. It cannot be undone.
