@@ -91,7 +91,7 @@ document.addEventListener('DOMContentLoaded', function() {
     loadMainUI();
     if (isDemo) { showDemoBanner(); render(); }
     else if (params.has('setup') && !properties.length) showSetupWizard();
-    else if (storageMissing) showCustomAlert('This browser is blocking storage, so nothing you enter will be kept after you close the page. Try a normal (not private) window.', 'Storage unavailable');
+    else if (storageMissing) { showStorageBanner(); showCustomAlert('This browser is blocking storage, so nothing you enter will be kept after you close the page. Try a normal (not private) window.', 'Storage unavailable'); }
     else setTimeout(maybeRemindBackup, 1500);
   }
 
@@ -1306,26 +1306,12 @@ document.addEventListener('DOMContentLoaded', function() {
   // The relay holds the owner's Anthropic key as a secret and sets the prompt, so users never need a key or any setup.
   // It never logs or stores questions.
   const CHAT_RELAY = 'https://rentuk-chat.bimuti.com/';
-  const chat = { turns: [], withSummary: false, busy: false };
+  const chat = { turns: [], busy: false };
 
-  // Scores and totals only: no property names, addresses or tenant details.
-  function chatSummary(p) {
-    const r = checksFor(p);
-    const est = RentUKLib.rentalEstimate([p], expenses, RentUKLib.taxYearStart(todayIso()));
-    const checks = r.items.map(i => `- ${i.label}: ${i.status}${i.expires ? ` (valid until ${i.expires})` : ''}`).join('\n');
-    return `Summary of the user's current property (shared by the user; no personal details):
-Today: ${todayIso()}. Property in ${nationName(p)}. Compliance score ${r.score}/100.
-${checks}
-Monthly rent: ${p.tenant && p.tenant.rentAmount ? '£' + p.tenant.rentAmount : 'not set'}.
-Tax year ${est.taxYear.label} estimate: rent £${est.income}, costs £${est.costs}.`;
-  }
-
-  function chatErrorText(status, body) {
-    if (status === 401) return 'Chat is unavailable right now. Try again later.';
-    if (status === 402 || /credit|billing/i.test(body)) return 'Your Anthropic account needs credit before Claude can answer.';
+  // Plain messages only: never anything about accounts, keys or billing, which are the owner's business, not the visitor's.
+  function chatErrorText(status) {
     if (status === 429) return 'Too many questions at once. Wait a moment and try again.';
-    if (status >= 500) return 'Claude is busy or unavailable right now. Try again shortly.';
-    return 'Something went wrong (' + status + '). Try again.';
+    return 'Chat is paused for now. Everything else in RentUK still works. Please try again later.';
   }
 
   async function askClaude(p) {
@@ -1338,13 +1324,13 @@ Tax year ${est.taxYear.label} estimate: rent £${est.income}, costs £${est.cost
       res = await fetch(CHAT_RELAY, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ messages, summary: chat.withSummary ? chatSummary(p) : '' })
+        body: JSON.stringify({ messages })
       });
     } catch (e) {
       return { error: 'Could not reach Claude. Check your internet connection.' };
     }
     const raw = await res.text();
-    if (!res.ok) return { error: chatErrorText(res.status, raw) };
+    if (!res.ok) return { error: chatErrorText(res.status) };
     let data;
     try { data = JSON.parse(raw); } catch (e) { return { error: 'Claude sent a reply RentUK could not read. Try again.' }; }
     if (data.stop_reason === 'refusal') return { error: 'Claude declined to answer that one. Try asking it another way.' };
@@ -1405,7 +1391,7 @@ Tax year ${est.taxYear.label} estimate: rent £${est.income}, costs £${est.cost
       log.scrollTop = log.scrollHeight;
       return b;
     };
-    if (!chat.turns.length) bubble('assistant', 'Hello. I’m an AI assistant for landlords in England. What would you like to know?');
+    if (!chat.turns.length) bubble('assistant', 'Hello. I’m an AI assistant for UK landlords. What would you like to know?');
     chat.turns.forEach(t => bubble(t.role, t.text));
     const ask = async () => {
       const text = q.value.trim();
@@ -1565,7 +1551,16 @@ Tax year ${est.taxYear.label} estimate: rent £${est.income}, costs £${est.cost
         : 'This browser is blocking storage, so changes will be lost when you close the page. Export a backup before leaving.',
         'Not saved');
     }
+    if (result.ok) keepStorage();
     return result.ok;
+  }
+
+  // Ask the browser, once, to keep RentUK's data and not clear it when the device runs low on space.
+  let keepAsked = false;
+  function keepStorage() {
+    if (keepAsked || isDemo || storageMissing || !properties.length) return;
+    keepAsked = true;
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) { /* not supported */ }
   }
 
   // Save data (this device only)
@@ -2016,6 +2011,17 @@ Tax year ${est.taxYear.label} estimate: rent £${est.income}, costs £${est.cost
     document.querySelector('.topbar').before(bar);
   }
 
+  // Storage blocked (for example some private windows): a banner that stays, so nobody enters records that will vanish.
+  function showStorageBanner() {
+    if (document.getElementById('storage-banner')) return;
+    const bar = document.createElement('div');
+    bar.id = 'storage-banner';
+    bar.className = 'demo-banner';
+    bar.setAttribute('role', 'status');
+    bar.innerHTML = '<span>Storage is blocked · nothing you enter will be saved</span>';
+    document.querySelector('.topbar').before(bar);
+  }
+
   // ---- 60-second setup ----
   function showSetupWizard() {
     if (document.getElementById('setup-wizard')) return;
@@ -2157,7 +2163,7 @@ Tax year ${est.taxYear.label} estimate: rent £${est.income}, costs £${est.cost
     const font = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
     g.textAlign = 'center';
     g.fillStyle = '#c7d2fe'; g.font = `600 44px ${font}`;
-    g.fillText('MY RENTAL COMPLIANCE SCORE', 540, 160);
+    g.fillText('MY RENTAL CHECKS SCORE', 540, 160);
     g.lineWidth = 44; g.lineCap = 'round';
     g.strokeStyle = 'rgba(255,255,255,0.12)';
     g.beginPath(); g.arc(540, 500, 230, 0, Math.PI * 2); g.stroke();
@@ -2168,7 +2174,7 @@ Tax year ${est.taxYear.label} estimate: rent £${est.income}, costs £${est.cost
     g.fillStyle = colour; g.font = `700 56px ${font}`;
     g.fillText(level === 'great' ? 'Checks up to date' : level === 'fair' ? 'Getting there' : 'Work in progress', 540, 840);
     g.fillStyle = '#cbd5e1'; g.font = `400 40px ${font}`;
-    g.fillText(`${done} of ${total} legal checks up to date`, 540, 905);
+    g.fillText(`${done} of ${total} legal checks up to date, as recorded`, 540, 905);
     g.fillStyle = '#94a3b8'; g.font = `500 34px ${font}`;
     g.fillText('RentUK · free for everyone · private · What’s your score?', 540, 985);
     g.fillStyle = '#a5b4fc'; g.font = `600 34px ${font}`;
@@ -2184,7 +2190,7 @@ Tax year ${est.taxYear.label} estimate: rent £${est.income}, costs £${est.cost
     const canvas = drawShareCard(r.score, r.level, legal.filter(i => i.status === 'ok').length, legal.length);
     const blob = await new Promise(res => canvas.toBlob(res, 'image/png'));
     const file = new File([blob], `rentuk-score-${r.score}.png`, { type: 'image/png' });
-    const text = `My rental compliance score is ${r.score}/100 on RentUK. What's yours? Check yours free: ${APP_LINK}`;
+    const text = `My rental checks score is ${r.score}/100 on RentUK (as I recorded them). What's yours? Check yours free: ${APP_LINK}`;
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], text }); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
@@ -2220,10 +2226,16 @@ Tax year ${est.taxYear.label} estimate: rent £${est.income}, costs £${est.cost
     const go = overlay.querySelector('#delete-go');
     input.addEventListener('input', () => { go.disabled = input.value.trim().toUpperCase() !== 'DELETE'; });
     overlay.querySelector('#delete-cancel').onclick = () => overlay.remove();
-    go.onclick = () => {
+    go.onclick = async () => {
+      go.disabled = true;
       const result = RentUKLib.clearAll(store);
-      if (!isDemo && fileStore()) fileStore().clear().catch(() => {});
+      // Wait for the stored documents to be deleted before reloading (a reload can cut the delete short). Give up after 5 seconds.
+      let filesGone = true;
+      if (!isDemo && fileStore()) {
+        filesGone = await Promise.race([fileStore().clear().then(() => true, () => false), new Promise(r => setTimeout(() => r(false), 5000))]);
+      }
       overlay.remove();
+      if (result.ok && !filesGone) { showCustomAlert('Your records were deleted, but this browser did not confirm that stored documents were removed. To be sure, clear this site’s data in your browser settings.', 'Check documents'); return; }
       if (!result.ok) { showCustomAlert('This browser blocked the delete. Clear this site\'s data in your browser settings instead.', 'Not deleted'); return; }
       // Reload so every screen starts empty; demo mode leaves to a clean, real start.
       location.replace(location.pathname);
