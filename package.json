@@ -5,6 +5,7 @@
   "description": "Simple, private property-management web app for UK landlords.",
   "license": "MIT",
   "scripts": {
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "e2e": "node tests/e2e/smoke.mjs"
   }
 }
