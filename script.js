@@ -130,6 +130,7 @@ document.addEventListener('DOMContentLoaded', function() {
     up: svg('<path d="M12 16V5M7 10l5-5 5 5M5 20h14"/>'),
     video: svg('<rect x="3" y="6" width="13" height="12" rx="3"/><path d="M16 10.5l5-3v9l-5-3z"/>'),
     mic: svg('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
+    speaker: svg('<path d="M4 10v4h3l5 4V6L7 10z"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11"/>'),
     send: svg('<path d="M12 19V5M6 11l6-6 6 6"/>'),
     doc: svg('<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5"/><path d="M10 13h6M10 17h4"/>'),
     report: svg('<rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 16v-3M12 16V9M16 16v-5"/>'),
@@ -446,10 +447,21 @@ document.addEventListener('DOMContentLoaded', function() {
             `<button data-money="${id}" aria-pressed="${moneyView === id}" class="${moneyView === id ? 'on' : ''}">${label}${id === 'tax' ? ' <span class="prem-pill">Premium</span>' : ''}</button>`).join('')}
         </div>`;
       const start = RentUKLib.taxYearStart(todayIso());
+      if (moneyView === 'tax' && !hasPremium()) {
+        return `${seg}
+          <div class="panel prem-lock">
+            <h2 class="sub-h">${ICON.lock}Tax is a Premium feature</h2>
+            <p>Premium gives you the tax calculator, a tax-year summary to print or share, and the export for your accountant.</p>
+            <p>It is pay what you want. Support RentUK with any amount, then unlock it here. No account and no code: we trust you.</p>
+            <div class="stack">
+              <button class="btn" data-action="premium">Unlock Premium</button>
+            </div>
+          </div>`;
+      }
       if (moneyView === 'tax') {
         const est = RentUKLib.rentalEstimate(properties, expenses, start);
         return `${seg}
-          <p class="prem-note"><span class="prem-pill">Premium</span> Tax and Export for accountant are premium features, shown in full for now.</p>
+          <p class="prem-note"><span class="prem-pill">Premium</span> ${isDemo ? 'Shown as an example in the demo.' : 'Unlocked on this device. Thank you for supporting RentUK.'}</p>
           <h2 class="sub-h">Tax year ${esc(est.taxYear.label)} · all properties</h2>
           <p class="fine">Received so far: <strong>${money2(RentUKLib.received(payments, est.taxYear.start, todayIso()))}</strong>. Below: full-year estimate.</p>
           <div class="stats">
@@ -466,7 +478,8 @@ document.addEventListener('DOMContentLoaded', function() {
             : 'Making Tax Digital is not triggered by your rent alone.'}</div>
           <div class="btn-row">
             <button class="link-btn" data-action="tax-info">${ICON.info}How this is worked out</button>
-            <button class="link-btn" data-action="export-csv">${ICON.down}Export for accountant <span class="prem-pill">Premium</span></button>
+            <button class="link-btn" data-action="tax-summary">${ICON.report}Tax summary</button>
+            <button class="link-btn" data-action="export-csv">${ICON.down}Export for accountant</button>
           </div>`;
       }
       if (moneyView === 'expenses') {
@@ -862,6 +875,8 @@ document.addEventListener('DOMContentLoaded', function() {
       resources: resourcesSheet,
       ask: () => openChat(p),
       'tax-info': taxInfoSheet,
+      'tax-summary': () => hasPremium() ? showPrintView(`RentUK tax summary ${RentUKLib.taxYear(RentUKLib.taxYearStart(todayIso())).label.replace('/', '-')}`, taxSummaryBody()) : premiumSheet(),
+      premium: premiumSheet,
       upcoming: upcomingSheet,
       'export-csv': exportLedgerCsv,
       'check-info': () => checkInfoSheet(t.dataset.key),
@@ -1281,6 +1296,61 @@ document.addEventListener('DOMContentLoaded', function() {
   // Leave empty and the button stays hidden, so it never leads nowhere.
   const SUPPORT_URL = 'https://ko-fi.com/drasta_uk';
 
+  // ---- Premium: pay what you want, unlocked on trust (owner decision, 18 Dec 2026). No account, no code, no server:
+  // a note on this device only. It is not part of backups and Delete all leaves it alone.
+  const PREMIUM_KEY = 'rentukPremium';
+  const hasPremium = () => isDemo || metaGet(PREMIUM_KEY) > 0;
+  function premiumSheet() {
+    openSheet('RentUK Premium', `
+      <p class="sheet-lead">${ICON.heart}<span>Built by one. Funded by many. The essentials stay free for everyone, always. Premium is pay what you want.</span></p>
+      <ul class="usp">
+        <li><strong>Tax calculator.</strong> A full-year estimate across all your properties.</li>
+        <li><strong>Tax summary.</strong> Rent received and costs by type for the tax year, ready to print or share.</li>
+        <li><strong>Export for your accountant.</strong> Every payment and cost as a spreadsheet file.</li>
+      </ul>
+      <div class="stack">
+        ${SUPPORT_URL ? `<a class="btn" href="${esc(SUPPORT_URL)}" target="_blank" rel="noopener noreferrer">${ICON.heart}Support with any amount</a>` : ''}
+        <button class="btn btn-ghost" id="pm-unlock">${hasPremium() ? 'Premium is unlocked' : 'I’ve supported: unlock Premium'}</button>
+      </div>
+      <p class="fine">Unlocking is on trust and works on this device only. ${SUPPORT_URL ? 'Payments are handled by Ko-fi; we never see your card details.' : ''} Estimates are a guide, not tax advice.</p>`, s => {
+      s.querySelector('#pm-unlock').onclick = () => { if (!isDemo) metaSet(PREMIUM_KEY, Date.now()); closeSheet(); screen = 'money'; moneyView = 'tax'; render(true); };
+    });
+  }
+
+  // Tax-year summary page (Premium): recorded figures only, no personal details.
+  function taxSummaryBody() {
+    const today = todayIso();
+    const sum = RentUKLib.taxSummary(properties, expenses, payments, RentUKLib.taxYearStart(today), today);
+    const est = RentUKLib.rentalEstimate(properties, expenses, RentUKLib.taxYearStart(today));
+    const catName = k => Object.hasOwn(CATEGORY, k) ? CATEGORY[k][1] : 'Other';
+    const n = v => `<td class="n">${money2(v)}</td>`;
+    return `
+      <h1>Rental income summary · tax year ${esc(sum.taxYear.label)}</h1>
+      <p class="meta">${esc(ukDate(sum.taxYear.start))} to ${esc(ukDate(sum.to))} · made ${esc(ukDate(today))} · ${properties.length} ${properties.length === 1 ? 'property' : 'properties'}</p>
+      <h2>Totals recorded so far</h2>
+      <table><tr><th>Rent received</th>${n(sum.rent)}</tr><tr><th>Costs</th>${n(sum.costs)}</tr><tr class="tot"><th>Rent less costs</th>${n(sum.net)}</tr></table>
+      <p class="meta">${sum.allowanceBetter ? 'Your costs are below the £1,000 property allowance, so claiming the allowance instead of costs may leave you better off.' : 'Your costs are above the £1,000 property allowance.'}</p>
+      ${sum.rows.map(r => `
+        <section>
+          <h2>${esc(r.name)}</h2>
+          <table>
+            <tr><th>Rent received</th>${n(r.rent)}</tr>
+            ${Object.entries(r.byCategory).map(([k, v]) => `<tr class="sub"><td>Costs: ${esc(catName(k))}</td>${n(v)}</tr>`).join('')}
+            <tr><th>Total costs</th>${n(r.costs)}</tr>
+            <tr class="tot"><th>Rent less costs</th>${n(r.net)}</tr>
+          </table>
+        </section>`).join('')}
+      <h2>Full-year estimate</h2>
+      <table>
+        <tr><th>Rent expected for the full year</th>${n(est.income)}</tr>
+        <tr><th>${est.useAllowance ? 'Property allowance' : 'Costs recorded'}</th>${n(est.useAllowance ? Math.min(1000, est.income) : est.costs)}</tr>
+        <tr class="tot"><th>Estimated profit</th>${n(est.profit)}</tr>
+        <tr class="sub"><td>Tax on that at 20% / 40% / 45%</td><td class="n">${money(est.taxAt.basic)} / ${money(est.taxAt.higher)} / ${money(est.taxAt.additional)}</td></tr>
+      </table>
+      <p class="meta">${est.mtd.due ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}: rent is over ${money(est.mtd.over)}.` : 'Making Tax Digital is not triggered by this rent alone.'}</p>
+      <p class="note">Made with RentUK from the payments and costs recorded in the app; these are not audited accounts. The estimate leaves out mortgage interest relief, other income, joint ownership and the personal allowance. A guide, not tax advice: check with HMRC or an accountant.</p>`;
+  }
+
   // Ways to support RentUK: fund it, share it, follow along. Never nagging, never guilt.
   function supportSheet() {
     openSheet('Support RentUK', `
@@ -1386,8 +1456,31 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   const COMING_SOON = `<div class="soon-row" aria-label="Coming soon">
-      <span class="soon-pill">${ICON.mic}${ICON.video}Voice and video chat <em>Premium · coming soon</em></span>
+      <span class="soon-pill">${ICON.video}Video chat <em>Premium · coming soon</em></span>
     </div>`;
+
+  // ---- Voice chat (Premium): the phone's own speech tools, British English. Nothing new is sent by RentUK:
+  // the spoken question becomes ordinary chat text. The browser itself may send speech to its maker (Apple, Google)
+  // to turn it into text, which the landlord is told before the microphone is first used.
+  const VOICE_OK = 'rentukVoiceOk', VOICE_ALOUD = 'rentukVoiceAloud';
+  const Recogniser = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  const canSpeak = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
+  // A British English voice, a woman's where the phone names one. Phones differ, so this is a best effort.
+  function britishVoice() {
+    const all = canSpeak ? window.speechSynthesis.getVoices() : [];
+    const gb = all.filter(v => /^en[-_]GB/i.test(v.lang));
+    return gb.find(v => /female|serena|kate|martha|stephanie|sonia|libby|hazel|susan|maisie|flo\b|sandy|shelley/i.test(v.name)) || gb[0] || null;
+  }
+  function stopSpeaking() { if (canSpeak) window.speechSynthesis.cancel(); }
+  function speak(text) {
+    if (!canSpeak || !text) return;
+    stopSpeaking();
+    const u = new window.SpeechSynthesisUtterance(String(text).slice(0, 4000));
+    const v = britishVoice();
+    try { if (v) u.voice = v; } catch (e) { /* keep the phone's default voice */ }
+    u.lang = 'en-GB';
+    window.speechSynthesis.speak(u);
+  }
 
   function openChat(p) {
     closeSheet();
@@ -1401,10 +1494,11 @@ document.addEventListener('DOMContentLoaded', function() {
         <button class="icon-btn" id="c-back" aria-label="Close chat">${ICON.back}</button>
         <img src="icons/assistant.svg" alt="" width="40" height="40" class="chat-avatar">
         <div class="grow"><h3>RentUK Assistant</h3><p>AI assistant · powered by Claude</p></div>
+        ${canSpeak ? `<button class="icon-btn" id="c-aloud" aria-pressed="false" aria-label="Read answers aloud">${ICON.speaker}</button>` : ''}
       </header>
       <div class="chat-body" id="c-body"></div>`;
     document.body.appendChild(el);
-    const close = () => el.remove();
+    const close = () => { stopSpeaking(); if (el.stopListening) el.stopListening(); el.remove(); };
     makeDialog(el, close);
     el.querySelector('#c-back').onclick = close;
     const body = el.querySelector('#c-body');
@@ -1423,6 +1517,7 @@ document.addEventListener('DOMContentLoaded', function() {
         ${COMING_SOON}
         <div class="chat-input">
           <textarea id="c-q" rows="1" maxlength="2000" placeholder="Ask a landlord question" aria-label="Your question"></textarea>
+          ${Recogniser ? `<button class="btn btn-ghost chat-mic" id="c-mic" aria-pressed="false" aria-label="Speak your question">${ICON.mic}</button>` : ''}
           <button class="btn chat-send" id="c-send" aria-label="Send">${ICON.send}</button>
         </div>
         <div class="chat-foot"><span class="fine">${chatNation(p) ? `Answers use ${esc(chatNation(p))} rules (the nation is sent with your question). ` : ''}AI can make mistakes. Not legal or tax advice.</span></div>
@@ -1454,9 +1549,52 @@ document.addEventListener('DOMContentLoaded', function() {
       } else {
         chat.turns.push({ role: 'assistant', content: out.content, text: out.text });
         bubble('assistant', out.text);
+        if (aloud()) speak(out.text);
       }
       chat.busy = false; send.disabled = false; q.focus();
     };
+    // Voice (Premium). Reading aloud and the microphone are separate switches; both are off until chosen.
+    const aloud = () => hasPremium() && metaGet(VOICE_ALOUD) > 0;
+    const aloudBtn = el.querySelector('#c-aloud');
+    const showAloud = () => { if (aloudBtn) { aloudBtn.classList.toggle('on', aloud()); aloudBtn.setAttribute('aria-pressed', aloud()); } };
+    if (aloudBtn) aloudBtn.onclick = () => {
+      if (!hasPremium()) return voicePremium();
+      const on = !aloud();
+      metaSet(VOICE_ALOUD, on ? 1 : 0);
+      if (!on) stopSpeaking(); else speak('I’ll read my answers aloud.');
+      showAloud();
+    };
+    showAloud();
+    const voicePremium = () => { close(); premiumSheet(); };
+    const mic = body.querySelector('#c-mic');
+    if (mic) {
+      let rec = null;
+      const listening = on => { mic.classList.toggle('on', on); mic.setAttribute('aria-pressed', on); q.placeholder = on ? 'Listening… speak now' : 'Ask a landlord question'; };
+      el.stopListening = () => { if (rec) { try { rec.abort(); } catch (e) { /* already stopped */ } rec = null; } };
+      const listen = () => {
+        stopSpeaking();
+        rec = new Recogniser();
+        rec.lang = 'en-GB'; rec.interimResults = false; rec.maxAlternatives = 1;
+        rec.onresult = e => { const said = e.results[0] && e.results[0][0] ? e.results[0][0].transcript.trim() : ''; if (said) { q.value = said; ask(); } };
+        rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') bubble('error', 'The microphone is switched off for RentUK. Allow it in your browser settings, or type your question.'); else if (e.error !== 'aborted' && e.error !== 'no-speech') bubble('error', 'I couldn’t hear that. Try again, or type your question.'); };
+        rec.onend = () => { rec = null; listening(false); };
+        try { rec.start(); listening(true); } catch (e) { rec = null; listening(false); }
+      };
+      mic.onclick = () => {
+        if (!hasPremium()) return voicePremium();
+        if (rec) return el.stopListening();
+        if (chat.busy) return;
+        if (metaGet(VOICE_OK) > 0) return listen();
+        // Asked once, before the microphone is first used.
+        openSheet('Turn on voice?', `
+          <p class="story">Voice uses your phone’s own speech tools. To turn speech into text, your browser may send what you say to its maker (for example Apple or Google). RentUK itself only receives the words, the same as if you had typed them.</p>
+          <p class="story">Please don’t say names, addresses or other personal details.</p>
+          <div class="sheet-actions"><button class="btn btn-quiet" id="v-no">Not now</button><button class="btn" id="v-yes">Turn on voice</button></div>`, s2 => {
+          s2.querySelector('#v-no').onclick = closeSheet;
+          s2.querySelector('#v-yes').onclick = () => { metaSet(VOICE_OK, 1); closeSheet(); listen(); };
+        });
+      };
+    }
     send.onclick = ask;
     q.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(); } });
     q.focus();
@@ -1482,7 +1620,7 @@ document.addEventListener('DOMContentLoaded', function() {
     openSheet('Privacy notice', `
       <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it. Backups, reports and exports are made only when you choose, and you can protect a backup file with a password that never leaves your device; reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
       <p class="story"><strong>No tracking.</strong> No accounts, cookies, analytics, adverts or trackers. The browser’s own storage is used only to make the app work.</p>
-      <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat.</p>
+      <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat. If you turn on voice, it uses your phone’s own speech tools: your browser may send what you say to its maker (for example Apple or Google) to turn it into text, and answers are read aloud on your device.</p>
       <p class="story"><strong>If you email us.</strong> Your message reaches us through a forwarding service (addy.io), which hides our address. We use your email address and message only to reply, and delete them if you ask.</p>
       <p class="story"><strong>Questions or requests.</strong> Use “Email us” under Menu → Feedback.</p>
       <p class="fine">Last updated 18 December 2026.</p>`);

@@ -153,6 +153,24 @@
     };
   }
 
+  // Tax-year summary from what was actually recorded: rent received and costs by category, per property.
+  // Figures for a tax return or an accountant; the tax itself is not worked out here (see rentalEstimate).
+  function taxSummary(properties, expenses, payments, startYear, todayIso) {
+    const ty = taxYear(startYear);
+    const to = todayIso && todayIso < ty.end ? todayIso : ty.end;
+    const round = n => Math.round(n * 100) / 100;
+    const rows = (properties || []).map(p => {
+      const byCategory = {};
+      (expenses || []).filter(e => e && e.propertyId === p.id && date(e.date) && e.date >= ty.start && e.date <= to)
+        .forEach(e => { const k = String(e.category || 'other'); byCategory[k] = round((byCategory[k] || 0) + (Number(e.amount) || 0)); });
+      const costs = round(Object.values(byCategory).reduce((a, b) => a + b, 0));
+      const rent = received(payments, ty.start, to, p.id);
+      return { id: p.id, name: p.name, rent, byCategory, costs, net: round(rent - costs) };
+    });
+    const rent = round(rows.reduce((a, r) => a + r.rent, 0)), costs = round(rows.reduce((a, r) => a + r.costs, 0));
+    return { taxYear: ty, to, rows, rent, costs, net: round(rent - costs), allowanceBetter: Math.min(PROPERTY_ALLOWANCE, rent) > costs };
+  }
+
   // ---- Rent tracking: what was due, what was actually received, and any arrears ----
   // Only payments the landlord records count as received. Nothing is guessed.
   function monthDue(y, m, day) {
@@ -600,7 +618,7 @@
 
   const RentUKLib = { isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
-    taxYearStart, taxYear, rentalEstimate, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
+    taxYearStart, taxYear, rentalEstimate, taxSummary, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = RentUKLib;
   else root.RentUKLib = RentUKLib;

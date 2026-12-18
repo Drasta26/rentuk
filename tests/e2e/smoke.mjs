@@ -110,6 +110,24 @@ await step('demo: Sort it on overdue rent opens the payment form, even after vie
   await t.ctx.close();
 });
 
+await step('Tax is Premium: locked until unlocked on trust, then the tax summary opens', async () => {
+  const t = await open('index.html?setup');
+  await t.page.fill('#wz-name', 'Premium house');
+  for (let i = 0; i < 4; i++) { await t.page.click('.wizard-next'); await t.page.waitForTimeout(200); }
+  await t.page.waitForTimeout(800);
+  await tab(t.page, 'Money');
+  await t.page.click('[data-money="tax"]');
+  assert.equal(await t.page.locator('[data-action="tax-summary"]').count(), 0, 'locked at first');
+  await t.page.click('[data-action="premium"]');
+  await t.page.click('#pm-unlock');
+  await t.page.waitForTimeout(300);
+  await t.page.click('[data-action="tax-summary"]');
+  assert.match(await t.page.locator('.pv-doc').innerText(), /Rental income summary/);
+  assert.deepEqual(t.problems, []);
+  assert.deepEqual(t.outside, []);
+  await t.ctx.close();
+});
+
 await step('chat sends only the question and the nation', async () => {
   const t = await open('index.html?demo');
   await tab(t.page, 'Ask');
