@@ -1465,21 +1465,44 @@ document.addEventListener('DOMContentLoaded', function() {
   const VOICE_OK = 'rentukVoiceOk', VOICE_ALOUD = 'rentukVoiceAloud';
   const Recogniser = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   const canSpeak = 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function';
-  // A British English voice, a woman's where the phone names one. Phones differ, so this is a best effort.
-  function britishVoice() {
-    const all = canSpeak ? window.speechSynthesis.getVoices() : [];
-    const gb = all.filter(v => /^en[-_]GB/i.test(v.lang));
-    return gb.find(v => /female|serena|kate|martha|stephanie|sonia|libby|hazel|susan|maisie|flo\b|sandy|shelley/i.test(v.name)) || gb[0] || null;
+  // A British woman's voice where the device has one. Best first: natural voices, then any named as female,
+  // then the plainer built-in ones. Known men's voices are never picked while another British voice exists.
+  const WOMEN = [/google uk english female/i, /serena/i, /kate/i, /stephanie/i, /martha/i, /sonia/i, /libby/i, /maisie/i,
+    /hazel/i, /susan/i, /female|woman/i, /shelley/i, /sandy/i, /flo\b/i];
+  const MEN = /\bmale\b|daniel|arthur|oliver|malcolm|jamie|ryan|thomas|george|rocko|reed|eddy|grandpa|aaron|gordon/i;
+  function pickBritishVoice(all) {
+    const gb = (all || []).filter(v => /^en[-_]GB/i.test(v.lang));
+    for (const re of WOMEN) { const v = gb.find(x => re.test(x.name) && !/\bmale\b/i.test(x.name)); if (v) return v; }
+    return gb.find(v => !MEN.test(v.name)) || gb[0] || null;
   }
-  function stopSpeaking() { if (canSpeak) window.speechSynthesis.cancel(); }
+  function britishVoice() { return pickBritishVoice(canSpeak ? window.speechSynthesis.getVoices() : []); }
+  // Browsers load the voice list late; ask early so the first answer is not read in the default (often a man's) voice.
+  if (canSpeak) {
+    try { window.speechSynthesis.getVoices(); window.speechSynthesis.addEventListener('voiceschanged', () => window.speechSynthesis.getVoices()); } catch (e) { /* no voice list */ }
+  }
+  function voicesReady() {
+    return new Promise(done => {
+      if (!canSpeak || window.speechSynthesis.getVoices().length) return done();
+      let over = false;
+      const end = () => { if (!over) { over = true; done(); } };
+      try { window.speechSynthesis.addEventListener('voiceschanged', end, { once: true }); } catch (e) { /* older browsers */ }
+      setTimeout(end, 1200);
+    });
+  }
+  function stopSpeaking() { speakTurn++; if (canSpeak) window.speechSynthesis.cancel(); }
+  let speakTurn = 0;
   function speak(text) {
     if (!canSpeak || !text) return;
     stopSpeaking();
-    const u = new window.SpeechSynthesisUtterance(String(text).slice(0, 4000));
-    const v = britishVoice();
-    try { if (v) u.voice = v; } catch (e) { /* keep the phone's default voice */ }
-    u.lang = 'en-GB';
-    window.speechSynthesis.speak(u);
+    const turn = ++speakTurn;
+    voicesReady().then(() => {
+      if (turn !== speakTurn) return;
+      const u = new window.SpeechSynthesisUtterance(String(text).slice(0, 4000));
+      const v = britishVoice();
+      try { if (v) u.voice = v; } catch (e) { /* keep the phone's default voice */ }
+      u.lang = 'en-GB';
+      window.speechSynthesis.speak(u);
+    });
   }
 
   function openChat(p) {
@@ -1561,7 +1584,13 @@ document.addEventListener('DOMContentLoaded', function() {
       if (!hasPremium()) return voicePremium();
       const on = !aloud();
       metaSet(VOICE_ALOUD, on ? 1 : 0);
-      if (!on) stopSpeaking(); else speak('I’ll read my answers aloud.');
+      if (!on) stopSpeaking(); else {
+        speak('I’ll read my answers aloud.');
+        voicesReady().then(() => {
+          const v = britishVoice();
+          if (!v || !WOMEN.some(re => re.test(v.name)) || MEN.test(v.name)) bubble('assistant', 'This device has no British woman’s voice that I can use, so it reads in its own voice. You can add one in the device settings: Accessibility, then Spoken Content (or Read Aloud), then Voices, then English (UK). Then close and reopen RentUK.');
+        });
+      }
       showAloud();
     };
     showAloud();
