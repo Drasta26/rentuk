@@ -112,6 +112,39 @@ export function setVerified(rulesText, date) {
   return rulesText.replace(`const VERIFIED = '${old}';`, `const VERIFIED = '${date}';`).replace(`on ${old}.`, `on ${date}.`);
 }
 
+// The "shape" of a JS file: everything except the contents of strings, numbers, true/false/null, commas, comments and
+// whitespace. An edit that keeps the shape only changed data (wording, dates, numbers, list items), so it is safe to
+// load and test. Any other edit (new code, new keys, a function call) is not run; it goes to the owner as an issue.
+export function codeShape(src) {
+  let out = '', i = 0;
+  const n = src.length;
+  const skipString = (q, j) => { j++; while (j < n && src[j] !== q) { if (src[j] === '\\') j++; if (src[j] === '\n') return -1; j++; } return j < n ? j + 1 : -1; };
+  while (i < n) {
+    const c = src[i], d = src[i + 1];
+    if (c === '/' && d === '/') { while (i < n && src[i] !== '\n') i++; continue; }
+    if (c === '/' && d === '*') { const e = src.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue; }
+    if (c === "'" || c === '"') { const e = skipString(c, i); if (e < 0) return null; out += 'S'; i = e; continue; }
+    if (c === '`') {
+      // Template: literal text counts as data, code inside ${ } counts as code.
+      out += '`'; i++;
+      while (i < n && src[i] !== '`') {
+        if (src[i] === '\\') { i += 2; continue; }
+        if (src[i] === '$' && src[i + 1] === '{') {
+          let depth = 1, j = i + 2;
+          while (j < n && depth) { if (src[j] === '{') depth++; else if (src[j] === '}') depth--; if (depth) j++; }
+          if (j >= n) return null;
+          out += '${' + codeShape(src.slice(i + 2, j)) + '}'; i = j + 1; continue;
+        }
+        i++;
+      }
+      if (i >= n) return null;
+      out += '`'; i++; continue;
+    }
+    out += c; i++;
+  }
+  return out.replace(/\b\d+(\.\d+)?\b/g, '').replace(/\b(true|false|null)\b/g, '').replace(/S/g, '').replace(/[\s,]+/g, '');
+}
+
 // ---------- side effects ----------
 
 const sh = (cmd, args, opts = {}) => execFileSync(cmd, args, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...opts });
@@ -203,14 +236,20 @@ function changeList(changes) {
   return changes.map(c => `- ${c.url}${c.status ? ` (HTTP ${c.status})` : ''}\n${[...c.removed.slice(0, 8).map(l => `  - removed: ${l.slice(0, 200)}`), ...c.added.slice(0, 8).map(l => `  - added: ${l.slice(0, 200)}`)].join('\n')}`).join('\n');
 }
 
+// Commands that run the edited rules.js get no tokens or keys in their environment.
+const SAFE_ENV = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/TOKEN|KEY|SECRET|PASSWORD/i.test(k)));
+
 async function openRulesPR(result, changes) {
   const rulesPath = path.join(ROOT, 'rules.js');
-  let rules = applyEdits(fs.readFileSync(rulesPath, 'utf8'), result.edits);
+  const before = fs.readFileSync(rulesPath, 'utf8');
+  let rules = applyEdits(before, result.edits);
   rules = setVerified(rules, ukDate());
+  // The edit comes from an AI reading web pages, so it is never run unless it changed data only (see codeShape).
+  const shape = codeShape(rules);
+  if (!shape || shape !== codeShape(before)) throw new Error('the drafted edit changes code, not only text, dates or numbers, so it was not applied');
   fs.writeFileSync(rulesPath, rules);
-  delete require.cache[rulesPath];
-  require(rulesPath); // must still load
-  sh('node', ['scripts/make-guides.js']);
+  sh('node', ['-e', `require(${JSON.stringify(rulesPath)})`], { env: SAFE_ENV }); // must still load
+  sh('node', ['scripts/make-guides.js'], { env: SAFE_ENV });
   // Bump the app version so installed apps fetch the new rules.
   const sw = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
   const oldV = /const VERSION = '([^']+)';/.exec(sw)[1];
@@ -220,11 +259,11 @@ async function openRulesPR(result, changes) {
     fs.writeFileSync(p, fs.readFileSync(p, 'utf8').split(oldV).join(newV));
   }
   let tests = 'passed';
-  try { sh('npm', ['test', '--silent']); } catch (e) { tests = 'FAILED'; log(e.stdout, e.stderr); }
+  try { sh('npm', ['test', '--silent'], { env: SAFE_ENV }); } catch (e) { tests = 'FAILED'; log(e.stdout, e.stderr); }
 
   const branch = `rules-update/${isoDate()}-${process.env.GITHUB_RUN_ID || 'local'}`;
   const sources = [...new Set([...result.edits.map(e => e.source_url), ...changes.map(c => c.url)])];
-  const body = `**What changed:** ${result.summary}\n\n**Sources:**\n${sources.map(u => `- ${u}`).join('\n')}\n\n**Tests:** ${tests}. App version ${newV}; "checked on" date set to ${ukDate()}.\n\nDrafted automatically by the daily rules watch with Claude. Please read the change and the source before merging: merging puts it live.`;
+  const body = `**What changed:** ${result.summary}\n\n**Sources:**\n${sources.map(u => `- ${u}`).join('\n')}\n\n**Tests:** unit tests ${tests} in the watch job. GitHub does not start the Tests workflow for pull requests opened by a workflow, so before merging open Actions → Tests → Run workflow and pick branch \`${branch}\`. App version ${newV}; "checked on" date set to ${ukDate()}.\n\nDrafted automatically by the daily rules watch with Claude. Please read the change and the source before merging: merging puts it live.`;
   if (DRY) { log('[dry run] would open PR on', branch, '\n', body, '\n', sh('git', ['diff', '--stat'])); return; }
   const git = args => sh('git', ['-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com', ...args]);
   git(['checkout', '-b', branch]);

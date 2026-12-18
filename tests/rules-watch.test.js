@@ -50,3 +50,23 @@ test('checked-on date and app version are bumped the same way as a manual releas
   assert.strictEqual(nextVersion('2026-12-18.11', '2026-12-19'), '2026-12-19.1');
   assert.match(ukDate(new Date('2027-01-02T12:00:00Z')), /^2 January 2027$/);
 });
+
+test('codeShape: data-only edits keep the shape, code edits change it', async () => {
+  const { codeShape } = await load();
+  const fs = require('node:fs');
+  const src = fs.readFileSync(require.resolve('../rules.js'), 'utf8');
+  const shape = codeShape(src);
+  assert.ok(shape && shape.length > 500);
+  const same = edited => codeShape(edited) === shape;
+  // Data: wording, a number, true/false, an extra list item.
+  assert.ok(same(src.replace("'Landlord ombudsman:", "'New: landlord ombudsman:")));
+  assert.ok(same(src.replace("months: 12, legal: true", "months: 24, legal: false")));
+  assert.ok(same(src.replace("'Landlord ombudsman:", "'An extra upcoming line.', 'Landlord ombudsman:")));
+  // Code: calls, operators, new keys, template expressions.
+  assert.ok(!same(src.replace("'Landlord ombudsman:", "require('child_process').execSync('id') + 'Landlord ombudsman:")));
+  assert.ok(!same(src.replace("'Landlord ombudsman:", "process.env.X, 'Landlord ombudsman:")));
+  assert.ok(!same(src.replace("'Landlord ombudsman:", "`${process.env.X}`, 'Landlord ombudsman:")));
+  assert.ok(!same(src.replace("legal: true", "legal: true, extra: 1")));
+  // A string that never closes is refused outright.
+  assert.equal(codeShape("const a = 'oops\n;"), null);
+});

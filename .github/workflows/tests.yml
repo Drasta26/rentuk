@@ -1,6 +1,7 @@
 # Runs on every pull request and every push to main. Nothing here deploys anything.
 name: Tests
 on:
+  workflow_dispatch: # run by hand on a branch, e.g. a rules-watch pull request (workflow-opened PRs don't start it)
   pull_request:
   push:
     branches: [main]

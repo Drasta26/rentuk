@@ -75,7 +75,15 @@
     const items = NATION_ITEMS(nation).map(item => {
       const v = c[item.key];
       let status = 'missing', expires = '', daysLeft = null, note = '';
-      if (v === 'na' && item.canNA) status = 'na';
+      if (v === 'na' && item.canNA) {
+        status = 'na';
+        // Not applicable "for now" (England register): ask again once a new region opens after it was marked.
+        if (Array.isArray(item.naRecheck)) {
+          const since = (c.naSince && c.naSince[item.key]) || '';
+          const due = item.naRecheck.filter(d => d > since && d <= todayIso).pop();
+          if (due) { status = 'unverified'; note = `Another region opened on ${new Date(due + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}: check whether yours is open now`; }
+        }
+      }
       else if (v === 'unsure') status = 'unverified';
       else if (item.kind === 'yes') status = v === true ? 'ok' : 'missing';
       else if (typeof v === 'string' && DATE_RE.test(v)) {
@@ -126,29 +134,42 @@
     return to < from ? 0 : daysBetween(from, to) + 1;
   }
 
+  // Mortgage interest (category 'mortgage') is not a deductible cost for individual landlords: it earns a basic-rate
+  // (20%) tax credit instead, worked out here on the lower of the interest and the property profit (simplified:
+  // HMRC also limits it by income above the personal allowance). The £1,000 property allowance cannot be combined
+  // with costs or with that credit, so the estimate uses whichever leaves less tax at the basic rate.
+  const FINANCE_CATEGORY = 'mortgage';
   function rentalEstimate(properties, expenses, startYear) {
     const ty = taxYear(startYear);
     const yearDays = daysBetween(ty.start, ty.end) + 1;
+    const inYear = e => e && date(e.date) && e.date >= ty.start && e.date <= ty.end;
     const rows = (properties || []).map(p => {
       const t = p.tenant || {};
       const rent = parseFloat(t.rentAmount) || 0;
       const leaseFrom = date(t.leaseStart) || ty.start;
-      const leaseTo = date(t.leaseEnd) || ty.end;
+      // Tenancies run on until they are ended (a fixed-term end date does not stop rent), as in rentLedger.
+      const leaseTo = date(t.endedOn) || ty.end;
       const income = rent * 12 * overlapDays(ty.start, ty.end, leaseFrom, leaseTo) / yearDays;
-      const costs = (expenses || [])
-        .filter(e => e.propertyId === p.id && date(e.date) && e.date >= ty.start && e.date <= ty.end)
-        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-      return { id: p.id, name: p.name, income: Math.round(income), costs: Math.round(costs * 100) / 100 };
+      const mine = (expenses || []).filter(e => inYear(e) && e.propertyId === p.id);
+      const sum = list => list.reduce((s2, e) => s2 + (Number(e.amount) || 0), 0);
+      const finance = sum(mine.filter(e => e.category === FINANCE_CATEGORY));
+      const costs = sum(mine.filter(e => e.category !== FINANCE_CATEGORY));
+      return { id: p.id, name: p.name, income: Math.round(income), costs: Math.round(costs * 100) / 100, finance: Math.round(finance * 100) / 100 };
     });
-    const income = rows.reduce((s, r) => s + r.income, 0);
-    const costs = rows.reduce((s, r) => s + r.costs, 0);
+    const income = rows.reduce((s2, r) => s2 + r.income, 0);
+    const costs = Math.round(rows.reduce((s2, r) => s2 + r.costs, 0) * 100) / 100;
+    const finance = Math.round(rows.reduce((s2, r) => s2 + r.finance, 0) * 100) / 100;
     const allowance = Math.min(PROPERTY_ALLOWANCE, income);
-    const useAllowance = allowance > costs;
-    const profit = Math.max(0, income - (useAllowance ? allowance : costs));
+    const costProfit = Math.max(0, income - costs);
+    const credit = Math.round(0.2 * Math.min(finance, costProfit));
+    const useAllowance = (income - allowance) * 0.2 < costProfit * 0.2 - credit;
+    const profit = useAllowance ? Math.max(0, income - allowance) : costProfit;
+    const less = useAllowance ? 0 : credit;
+    const tax = rate => Math.max(0, Math.round(profit * rate - less));
     const stage = MTD_STAGES.find(m => income > m.over);
     return {
-      taxYear: ty, rows, income, costs: Math.round(costs * 100) / 100, useAllowance, profit,
-      taxAt: { basic: Math.round(profit * 0.2), higher: Math.round(profit * 0.4), additional: Math.round(profit * 0.45) },
+      taxYear: ty, rows, income, costs, finance, credit: less, useAllowance, profit,
+      taxAt: { basic: tax(0.2), higher: tax(0.4), additional: tax(0.45) },
       mtd: stage ? { due: true, from: stage.from, over: stage.over } : { due: false }
     };
   }
@@ -163,12 +184,14 @@
       const byCategory = {};
       (expenses || []).filter(e => e && e.propertyId === p.id && date(e.date) && e.date >= ty.start && e.date <= to)
         .forEach(e => { const k = String(e.category || 'other'); byCategory[k] = round((byCategory[k] || 0) + (Number(e.amount) || 0)); });
-      const costs = round(Object.values(byCategory).reduce((a, b) => a + b, 0));
+      // Mortgage interest is listed but kept out of "costs": it is not deducted from rent (see rentalEstimate).
+      const costs = round(Object.entries(byCategory).filter(([k]) => k !== FINANCE_CATEGORY).reduce((a, [, b]) => a + b, 0));
       const rent = received(payments, ty.start, to, p.id);
-      return { id: p.id, name: p.name, rent, byCategory, costs, net: round(rent - costs) };
+      return { id: p.id, name: p.name, rent, byCategory, costs, finance: byCategory[FINANCE_CATEGORY] || 0, net: round(rent - costs) };
     });
     const rent = round(rows.reduce((a, r) => a + r.rent, 0)), costs = round(rows.reduce((a, r) => a + r.costs, 0));
-    return { taxYear: ty, to, rows, rent, costs, net: round(rent - costs), allowanceBetter: Math.min(PROPERTY_ALLOWANCE, rent) > costs };
+    const finance = round(rows.reduce((a, r) => a + r.finance, 0));
+    return { taxYear: ty, to, rows, rent, costs, finance, net: round(rent - costs), allowanceBetter: Math.min(PROPERTY_ALLOWANCE, rent) > costs };
   }
 
   // ---- Rent tracking: what was due, what was actually received, and any arrears ----
@@ -456,6 +479,12 @@
       else { const d = date(v); if (d) out[key] = d; }
     }
     if (EPC_BANDS.includes(c.epcRating)) out.epcRating = c.epcRating;
+    // When each "not applicable" answer was given (only used for items that are re-asked, such as the England register).
+    if (c.naSince && typeof c.naSince === 'object') {
+      const since = {};
+      for (const key of ALL_KEYS) { const d = date(c.naSince[key]); if (d && out[key] === 'na') since[key] = d; }
+      if (Object.keys(since).length) out.naSince = since;
+    }
     return out;
   }
 

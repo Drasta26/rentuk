@@ -37,7 +37,7 @@
 
   // UK-wide (Information Commissioner's Office). Exemptions exist, so the landlord may mark it not applicable.
   const ICO = {
-    key: 'ico', label: 'ICO data protection fee', kind: 'date', months: 12, legal: true, canNA: true,
+    key: 'ico', label: 'ICO data protection fee', kind: 'date', months: 12, legal: true, canNA: true, added: '2026-12-18',
     hint: 'Most landlords pay the ICO a yearly fee',
     detail: 'If you keep tenants’ details on a phone or computer (tenancy agreements, references, contact details), the ICO says you normally need to pay its data protection fee every year. Use the ICO’s self-assessment to check. Mark it not applicable if the ICO check says you are exempt, for example when an agent fully manages the property and you only receive rent and statements. Enter the date you last paid.',
     url: 'https://ico.org.uk/for-organisations/data-protection-fee/paying-a-data-protection-fee-what-do-you-need-to-know/real-estate-sector/'
@@ -72,9 +72,10 @@
           'https://www.gov.uk/house-in-multiple-occupation-licence'),
         LEGIONELLA(true, 'Landlords must assess and control the risk of legionella from water systems. A simple assessment is enough for most homes. You do not have to write it down, but keeping a record is good practice. Review it from time to time and when anything changes.',
           'https://www.hse.gov.uk/legionnaires/legionella-landlords-responsibilities.htm'),
-        { key: 'prsRegister', label: 'Rental property registered', kind: 'yes', legal: true, canNA: true,
+        { key: 'prsRegister', label: 'Rental property registered', kind: 'yes', legal: true, canNA: true, added: '2026-12-18',
           hint: 'New register, opening region by region to November 2027',
-          detail: 'Landlords in England must register themselves and each let property on the government’s Register your rental property service (£65 per property a year). Each region has a 3-month window: West Midlands 15 Dec 2026 to 14 Mar 2027; East of England 15 Jan to 14 Apr 2027; East Midlands 15 Feb to 14 May; South East 15 Mar to 14 Jun; Yorkshire and Humberside 15 Apr to 14 Jul; North West 15 May to 14 Aug; North East 15 Jun to 14 Sep; London 15 Jul to 14 Oct; South West 15 Aug to 14 Nov 2027. Councils can fine up to £7,000 for not registering. Mark it not applicable until your region’s window opens.',
+          detail: 'Landlords in England must register themselves and each let property on the government’s Register your rental property service (£65 per property a year). Each region has a 3-month window: West Midlands 15 Dec 2026 to 14 Mar 2027; East of England 15 Jan to 14 Apr 2027; East Midlands 15 Feb to 14 May; South East 15 Mar to 14 Jun; Yorkshire and Humberside 15 Apr to 14 Jul; North West 15 May to 14 Aug; North East 15 Jun to 14 Sep; London 15 Jul to 14 Oct; South West 15 Aug to 14 Nov 2027. Councils can fine up to £7,000 for not registering. If your region’s window has not opened yet, mark it not applicable for now: RentUK asks you to check again each time another region opens.',
+          naRecheck: ['2026-12-15', '2027-01-15', '2027-02-15', '2027-03-15', '2027-04-15', '2027-05-15', '2027-06-15', '2027-07-15', '2027-08-15', '2027-11-15'],
           url: 'https://www.gov.uk/guidance/register-your-rental-property-service-guidance-for-landlords' },
         ICO
       ],

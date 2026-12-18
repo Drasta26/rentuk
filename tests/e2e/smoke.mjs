@@ -77,7 +77,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
     const saved = await t.page.evaluate(() => JSON.parse(localStorage.getItem('properties')));
     assert.equal(saved.length, 1);
     assert.equal(saved[0].name, 'Test house');
-    assert.deepEqual(saved[0].compliance, { gas: 'na', eicr: '2025-01-01', deposit: true });
+    assert.deepEqual(saved[0].compliance, { gas: 'na', eicr: '2025-01-01', deposit: true, naSince: { gas: '2026-12-18' } });
     assert.ok(await t.page.locator('[data-action="attn"]').first().isVisible(), 'Home shows its task card with the Sort it button');
     const fits = await t.page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.getElementById('main').scrollHeight <= document.getElementById('main').clientHeight);
     assert.ok(fits, 'Home fits the screen without scrolling');
@@ -107,6 +107,38 @@ await step('demo: Sort it on overdue rent opens the payment form, even after vie
   await t.page.waitForTimeout(400);
   assert.ok(Number(await t.page.locator('#pay-amount').inputValue()) > 0, 'rent amount is filled in');
   assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
+await step('demo at 320x568: the main task card is fully visible and the menu button is on screen', async () => {
+  const t = await open('index.html?demo', { width: 320, height: 568 });
+  const card = await t.page.locator('.hero-task').boundingBox();
+  assert.ok(card && card.height >= 120, `task card is ${card && card.height}px tall`);
+  const menu = await t.page.locator('.menu-btn').boundingBox();
+  assert.ok(menu && menu.x + menu.width <= 320, 'menu button inside the screen');
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
+await step('demo: Sort it on a single check opens that check', async () => {
+  const t = await open('index.html?demo');
+  await t.page.click('[data-action="home-list"]');
+  await t.page.waitForTimeout(300);
+  const row = t.page.locator('[data-action="attn"][data-key]').first();
+  const key = await row.getAttribute('data-key');
+  await row.click();
+  await t.page.waitForTimeout(400);
+  assert.ok(await t.page.locator('.sheet .kind-badge').isVisible(), `the ${key} check sheet is open`);
+  assert.equal(await t.page.locator('[data-tab="checks"][aria-current="page"], [data-tab="checks"].on, [data-tab="checks"][aria-selected="true"]').count() > 0, true, 'Checks tab behind it');
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
+await step('the app refuses to run inside another page\'s frame', async () => {
+  const t = await open('tests/e2e/frame.html');
+  await t.page.waitForTimeout(800);
+  const text = await t.page.frameLocator('iframe').locator('body').innerText();
+  assert.match(text, /only runs on its own page/);
   await t.ctx.close();
 });
 

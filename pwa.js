@@ -43,44 +43,10 @@
   }
   window.RentUKPwa = { showBar };
 
-  // Install help. Shown on every visit until RentUK is added to the home screen; the × only hides it for this visit.
+  // Install help: Home's "Add" card and the setup wizard's iPhone note use these.
   const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-
-  // The bar reads "[Add] RentUK to your home screen." where "Add" is the button.
-  function showInstallBar(onAdd) {
-    if (isInstalled() || document.getElementById('pwa-update') || document.getElementById('pwa-install') || document.getElementById('backup-nudge')) return;
-    // Not on the first-look landing page: people should see the app before being asked anything.
-    if (document.querySelector('.landing')) { setTimeout(() => showInstallBar(onAdd), 4000); return; }
-    const bar = document.createElement('div');
-    bar.id = 'pwa-install';
-    bar.className = 'pwa-bar';
-    bar.setAttribute('role', 'status');
-    const icon = document.createElement('img');
-    icon.src = 'icons/icon-192.png';
-    icon.alt = '';
-    icon.width = icon.height = 36;
-    icon.className = 'pwa-bar-icon';
-    const p = document.createElement('p');
-    const add = document.createElement('button');
-    add.className = 'pwa-add';
-    add.type = 'button';
-    add.textContent = 'Add';
-    add.setAttribute('aria-label', 'Add RentUK to your home screen');
-    add.addEventListener('click', () => { bar.remove(); onAdd(); });
-    const words = document.createElement('span');
-    words.textContent = 'RentUK to your home screen';
-    p.className = 'pwa-add-line';
-    p.append(add, words);
-    const close = document.createElement('button');
-    close.className = 'pwa-close';
-    close.setAttribute('aria-label', 'Dismiss');
-    close.textContent = '×';
-    close.addEventListener('click', () => bar.remove());
-    bar.append(icon, p, close);
-    document.body.appendChild(bar);
-  }
 
   // Android and desktop Chrome/Edge: "Add" opens the browser's own install prompt.
   let installEvent = null;
@@ -131,6 +97,8 @@
 
   // Used by the Home screen's always-visible "Add" message.
   window.RentUKPwa.canAdd = () => !isInstalled();
+  // iPhone/iPad in a browser tab: data typed here stays in the browser and does not move into a home-screen app later.
+  window.RentUKPwa.iosInBrowser = () => isIos && !isInstalled();
   window.RentUKPwa.add = () => {
     if (installEvent) { installEvent.prompt(); installEvent.userChoice.finally(() => { installEvent = null; }); }
     else showIosGuide();

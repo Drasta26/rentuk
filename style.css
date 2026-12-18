@@ -1016,8 +1016,21 @@ html::before {
 @keyframes par-far  { to { transform: translate3d(-2%, 1.5%, 0) scale(1.03); } }
 @keyframes par-mid  { to { transform: translate3d(-4%, 3%, 0) scale(1.05); } }
 @keyframes par-near { to { transform: translate3d(-7%, 5%, 0) scale(1.08); } }
-.chat-dock @media (max-width: 380px) { .chat-dock 
 /* ---- Restore guide ---- */
 .restore-guide { list-style: none; margin: 0 0 16px; padding: 0; display: grid; gap: 12px; }
 .restore-guide li { display: flex; align-items: center; gap: 12px; font-size: 0.95rem; line-height: 1.35; }
 .restore-guide small { display: block; color: var(--muted); font-size: 0.8rem; }
+
+/* ---- Small phones (re-review 18 Dec 2026): the main task never shrinks away; the page scrolls instead ---- */
+.screen-home > .hello, .screen-home > .hero-task, .screen-home > .all-clear, .screen-home > .more-btn, .screen-home > .home-add { flex-shrink: 0; }
+@media (max-width: 360px) {
+  .topbar { gap: 8px; padding-left: 12px; padding-right: 12px; }
+  .topbar .brand { flex: none; }
+  .topbar .prop-chip { min-width: 0; flex: 0 1 auto; max-width: none; }
+}
+@media (max-height: 620px) {
+  .screen-home .tagline-line { display: none; }
+  .screen-home .hello p { display: none; }
+  .home-add { padding-top: 8px; padding-bottom: 8px; }
+  .home-add-text small { display: none; }
+}
