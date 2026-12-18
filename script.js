@@ -93,6 +93,7 @@ document.addEventListener('DOMContentLoaded', function() {
     else if (params.has('setup') && !properties.length) showSetupWizard();
     else if (storageMissing) { showStorageBanner(); showCustomAlert('This browser is blocking storage, so nothing you enter will be kept after you close the page. Try a normal (not private) window.', 'Storage unavailable'); }
     else setTimeout(maybeRemindBackup, 1500);
+    loadPremium();
   }
 
   // ---- App shell: one screen at a time, no scrolling. Bottom tabs, tiles, sheets and Next/Back pages. ----
@@ -1298,9 +1299,38 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // ---- Premium: pay what you want, unlocked on trust (owner decision, 18 Dec 2026). No account, no code, no server:
   // a note on this device only. It is not part of backups and Delete all leaves it alone.
-  const PREMIUM_KEY = 'rentukPremium';
-  const hasPremium = () => isDemo || metaGet(PREMIUM_KEY) > 0;
+  // Premium is unlocked by a signed code (RentUKLib.checkPremiumCode), checked on this device; nothing is sent.
+  // The code is kept in this browser (not in backups; Delete all leaves it) and checked again each time the app opens.
+  const PREMIUM_CODE = 'rentukPremiumCode';
+  let premiumOk = false;
+  const hasPremium = () => isDemo || premiumOk;
+  const savedCode = () => { try { return localStorage.getItem(PREMIUM_CODE) || ''; } catch (e) { return ''; } };
+  async function loadPremium() {
+    const c = savedCode();
+    if (c && (await RentUKLib.checkPremiumCode(c)).ok) { premiumOk = true; render(); }
+    if (params.has('unlock')) {
+      const link = params.get('unlock');
+      try { history.replaceState(null, '', location.pathname + location.hash); } catch (e) { /* keep the address */ }
+      if (!isDemo) unlockWith(link, true);
+    }
+  }
+  const CODE_PROBLEM = {
+    format: 'That doesn’t look like a RentUK code. Paste the whole code from the email (it starts RUK1-).',
+    invalid: 'That code didn’t work. Check it was copied in full, or email us from Menu → Feedback.',
+    revoked: 'That code has been switched off. Please email us from Menu → Feedback.',
+    'not-set-up': 'Premium codes aren’t switched on yet. Please try again after the next update.'
+  };
+  async function unlockWith(text, fromLink) {
+    const r = await RentUKLib.checkPremiumCode(text);
+    if (!r.ok) { if (fromLink) showCustomAlert(CODE_PROBLEM[r.reason], 'Premium'); return r; }
+    try { localStorage.setItem(PREMIUM_CODE, r.code); } catch (e) { /* works until the page closes */ }
+    premiumOk = true;
+    closeSheet(); screen = 'money'; moneyView = 'tax'; render(true);
+    showCustomAlert('Premium is unlocked on this device. Thank you for supporting RentUK.', 'Thank you');
+    return r;
+  }
   function premiumSheet() {
+    const on = hasPremium();
     openSheet('RentUK Premium', `
       <p class="sheet-lead">${ICON.heart}<span>Built by one. Funded by many. The essentials stay free for everyone, always. Premium is pay what you want.</span></p>
       <ul class="usp">
@@ -1308,12 +1338,22 @@ document.addEventListener('DOMContentLoaded', function() {
         <li><strong>Tax summary.</strong> Rent received and costs by type for the tax year, ready to print or share.</li>
         <li><strong>Export for your accountant.</strong> Every payment and cost as a spreadsheet file.</li>
       </ul>
+      ${on ? `<p class="story"><strong>Premium is unlocked${isDemo ? ' in this example' : ' on this device'}.</strong></p>` : `
       <div class="stack">
         ${SUPPORT_URL ? `<a class="btn" href="${esc(SUPPORT_URL)}" target="_blank" rel="noopener noreferrer">${ICON.heart}Support with any amount</a>` : ''}
-        <button class="btn btn-ghost" id="pm-unlock">${hasPremium() ? 'Premium is unlocked' : 'I’ve supported: unlock Premium'}</button>
       </div>
-      <p class="fine">Unlocking is on trust and works on this device only. ${SUPPORT_URL ? 'Payments are handled by Ko-fi; we never see your card details.' : ''} Estimates are a guide, not tax advice.</p>`, s => {
-      s.querySelector('#pm-unlock').onclick = () => { if (!isDemo) metaSet(PREMIUM_KEY, Date.now()); closeSheet(); screen = 'money'; moneyView = 'tax'; render(true); };
+      <label class="field"><span>Already supported? Enter your Premium code</span>
+        <textarea id="pm-code" rows="2" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="RUK1-…"></textarea></label>
+      <p class="fine" id="pm-msg" role="status" aria-live="polite"></p>
+      <div class="stack"><button class="btn btn-ghost" id="pm-unlock">Unlock Premium</button></div>`}
+      <p class="fine">After you support, we email you a Premium code. Enter it on each device you use. The code is checked on this device; nothing is sent to us. ${SUPPORT_URL ? 'Payments are handled by Ko-fi; we never see your card details.' : ''} Estimates are a guide, not tax advice.</p>`, s => {
+      const btn = s.querySelector('#pm-unlock');
+      if (!btn) return;
+      btn.onclick = async () => {
+        btn.disabled = true;
+        const r = await unlockWith(s.querySelector('#pm-code').value, false);
+        if (!r.ok) { s.querySelector('#pm-msg').textContent = CODE_PROBLEM[r.reason]; btn.disabled = false; }
+      };
     });
   }
 
@@ -1650,6 +1690,7 @@ document.addEventListener('DOMContentLoaded', function() {
       <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it. Backups, reports and exports are made only when you choose, and you can protect a backup file with a password that never leaves your device; reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
       <p class="story"><strong>No tracking.</strong> No accounts, cookies, adverts or trackers, and no analytics code in the app. The browser’s own storage is used only to make the app work. The app’s pages are delivered by GitHub and Cloudflare. Like any website host, they handle your internet (IP) address to send you the pages. Cloudflare counts visits on its own servers and shows us totals only, such as how many visits the site had. We cannot see who visited, and nothing you enter in the app is sent.</p>
       <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat. If you turn on voice, it uses your phone’s own speech tools: your browser may send what you say to its maker (for example Apple or Google) to turn it into text, and answers are read aloud on your device.</p>
+      <p class="story"><strong>If you support RentUK or buy Premium.</strong> Payments go through Ko-fi, which handles your card details; we never see them. Ko-fi shares the name and email you give it with us, and we use your email only to send your Premium code and to reply. The code holds only a serial number and the day it was made. It is checked on your device, and nothing is sent to us when you unlock.</p>
       <p class="story"><strong>If you email us.</strong> Your message reaches us through a forwarding service (addy.io), which hides our address. We use your email address and message only to reply, and delete them if you ask.</p>
       <p class="story"><strong>Questions or requests.</strong> Use “Email us” under Menu → Feedback.</p>
       <p class="fine">Last updated 18 December 2026.</p>`);

@@ -14,3 +14,6 @@ RentUK backup*.json
 node_modules/
 .DS_Store
 *.log
+# Premium signing key must never be committed (it lives in ~/.rentuk/)
+*private-key*.json
+.rentuk/
