@@ -6,7 +6,9 @@ Last updated 18 December 2026. The same notice is in the app under Menu (â˜°) â†
 Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in your browser on your device. Documents you add (PDFs and photos) are stored in your browser's file storage on the same device. We never receive any of it. Backup files, reports and exports are created only when you choose, and saved wherever you choose; backup files list your documents but do not contain the files. You can protect a backup file with a password; the password never leaves your device, and we cannot reset it. Reports leave out tenant names and contact details unless you tick the box. "Delete all my data" removes everything from the device, including stored documents.
 
 ## No tracking
-No accounts, cookies, analytics, adverts or trackers. The browser's own storage is used only to make the app work.
+No accounts, cookies, adverts or trackers, and no analytics code in the app. The browser's own storage is used only to make the app work.
+
+The app's pages are delivered by GitHub and Cloudflare. Like any website host, they handle your internet (IP) address to send you the pages. Cloudflare counts visits on its own servers and shows us totals only, such as how many visits the site had. We cannot see who visited, and nothing you enter in the app is sent.
 
 ## If you use the chat
 Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example "Scotland") go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer.

@@ -5,7 +5,7 @@ The steps below are kept as the record of how it was switched on, and for switch
 
 ## Why GitHub Pages
 - Free, https by default (phones need https to install an app and run it offline).
-- Only serves the app's files. Your data never leaves your device. No accounts, no analytics.
+- Only serves the app's files. Your data never leaves your device. No accounts, no analytics code. (Since the site moved behind Cloudflare, Cloudflare's dashboard shows visit totals only.)
 - Address will be: `https://drasta26.github.io/rentuk/`
 
 ## Before switching on (checks)
