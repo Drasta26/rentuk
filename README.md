@@ -13,7 +13,7 @@ A simple, private property-management app for UK landlords. Your property data s
 - **Reports and reminders:** a printable property or portfolio report (tenant details left out unless chosen), a move-in pack, and calendar reminders (renewals, monthly rent due, deposit deadline).
 
 ## Who it's for
-UK landlords with one to a dozen or so properties who want a private tool instead of a spreadsheet or a subscription. The essentials are free for everyone, always, with paid premium extras.
+UK landlords with one to a dozen or so properties who want a private tool instead of a spreadsheet or a subscription. It is free for everyone, with optional support on Ko-fi.
 
 ## Built with
 - HTML, CSS and vanilla JavaScript (no framework, no build step)
