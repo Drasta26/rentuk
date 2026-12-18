@@ -621,7 +621,7 @@
   // public key below, so it can check a code but never make one. Nothing is sent anywhere to check a code.
   // A code holds a version, a serial number and the day it was made: no name, email or payment details.
   // PREMIUM_PUBLIC is written by `node scripts/premium-codes.mjs init`. While it is null, no code can unlock Premium.
-  const PREMIUM_PUBLIC = null;
+  const PREMIUM_PUBLIC = { x: 'tbzEZtTbf-b51HAeqGwbdCYVDjz3NBC5tF48rBM5hnA', y: '6DuRyhYZzND5DHqumLfY8vUW9JiwCh7Xo1pSIOBulQw' };
   // Serial numbers of codes that must stop working (for example, a code shared publicly). Add numbers, then release.
   const PREMIUM_REVOKED = [];
   const PREMIUM_EPOCH = Date.UTC(2026, 0, 1);
