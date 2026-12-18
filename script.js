@@ -287,7 +287,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const where = txt => many ? `${p.name} · ${txt}` : txt;
     const add = (rank, tone, title, text, nav) => out.push({ rank, tone, title, text: where(text), propId: p.id, ...nav });
     const rs = rentState(p);
-    if (rs.tone === 'bad') add(0, 'bad', `Rent overdue · ${rs.amount}`, `unpaid since ${ukDate(rs.L.oldestUnpaid)}`, { tab: 'money' });
+    if (rs.tone === 'bad') add(0, 'bad', `Rent overdue · ${rs.amount}`, `unpaid since ${ukDate(rs.L.oldestUnpaid)}`, { act: 'rent' });
     RentUKLib.sortIssues(issues.filter(i => i.propertyId === p.id && i.status !== 'done' && i.priority === 'urgent'))
       .forEach(i => add(1, 'bad', `Urgent repair: ${i.title}`, RentUKLib.ISSUE_STATUS[i.status], { act: 'repairs' }));
     const r = checksFor(p, today);
@@ -403,7 +403,7 @@ document.addEventListener('DOMContentLoaded', function() {
         </button>
         ${n > 1 ? `<button class="more-btn" data-action="home-list">${n - 1} more ${n - 1 === 1 ? 'thing' : 'things'} to do${ICON.chevron}</button>` : ''}` : `
         <div class="all-clear glass">${chip('tick', 'indigo')}<div><strong>All clear</strong><p>No overdue rent, no urgent repairs and every check you’ve recorded is up to date.</p></div></div>`}
-        ${window.RentUKPwa && window.RentUKPwa.canAdd() ? `<button class="home-add" data-action="add-home" aria-label="Add RentUK to your home screen"><span class="pwa-add" aria-hidden="true">Add</span><span class="home-add-text"><strong>RentUK to your home screen</strong><small>To avoid losing your data</small></span></button>` : ''}
+        ${window.RentUKPwa && window.RentUKPwa.canAdd() && !document.querySelector('.pwa-bar') ? `<button class="home-add" data-action="add-home" aria-label="Add RentUK to your home screen"><span class="pwa-add" aria-hidden="true">Add</span><span class="home-add-text"><strong>RentUK to your home screen</strong><small>To avoid losing your data</small></span></button>` : ''}
         <div class="quiet-sum" aria-label="Summary">
           <button data-tab="money"><small>Rent this month</small><strong>${money(got)}</strong><span>of ${money(due)}</span></button>
           <button ${many ? 'data-tab="property"' : 'data-action="repairs"'}><small>Repairs</small><strong>${open}</strong><span>open</span></button>
@@ -871,7 +871,9 @@ document.addEventListener('DOMContentLoaded', function() {
       attn: () => {
         homeList = false;
         if (t.dataset.prop && t.dataset.prop !== String(p.id)) { currentPropertyId = t.dataset.prop; writeAll(store, { currentPropertyId: String(currentPropertyId) }); }
-        if (t.dataset.act === 'repairs') { screen = 'property'; propView = 'repairs'; render(true); }
+        // Overdue rent: open the Rent view (not whichever Money view was open last) with the payment form ready.
+        if (t.dataset.act === 'rent') { screen = 'money'; moneyView = 'rent'; render(true); paymentSheet(getCurrentProperty()); }
+        else if (t.dataset.act === 'repairs') { screen = 'property'; propView = 'repairs'; render(true); }
         else if (t.dataset.act === 'tenant') { render(); tenantSheet(getCurrentProperty()); }
         else if (t.dataset.act === 'tenant-dep') { render(); tenantSheet(getCurrentProperty(), 'dep'); }
         else go(t.dataset.go || 'home');
@@ -1625,9 +1627,11 @@ document.addEventListener('DOMContentLoaded', function() {
     const ever = metaGet(BACKUP_AT) > 0;
     window.RentUKPwa.showBar('backup-nudge',
       ever ? 'Time for a fresh backup. We can’t recover your data for you.' : 'Save a backup. We can’t recover your data for you.',
-      'Back up', bar => { bar.remove(); exportData(); });
+      'Back up', bar => { bar.remove(); render(); exportData(); });
     const close = document.querySelector('#backup-nudge .pwa-close');
-    if (close) { close.setAttribute('aria-label', 'Remind me later'); close.addEventListener('click', () => metaSet(BACKUP_SNOOZE, Date.now())); }
+    if (close) { close.setAttribute('aria-label', 'Remind me later'); close.addEventListener('click', () => { metaSet(BACKUP_SNOOZE, Date.now()); render(); }); }
+    // One prompt at a time: Home's "Add to your home screen" card waits while this bar is showing.
+    render();
   }
 
   function applyImport(result) {
@@ -1728,7 +1732,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // ---- Compliance Score ----
   const todayIso = localIso;
-  const STATUS_ICON = { ok: '✅', soon: '⏳', expired: '❌', missing: '⚪' };
+  const STATUS_ICON = { ok: ICON.tick, soon: ICON.dates, expired: ICON.alert, missing: ICON.info };
 
   const ukDate = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
@@ -2048,6 +2052,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // The chosen nation's legal checks (the nation is picked on step 1, before these are shown).
     const dates = () => items().filter(i => i.kind === 'date');
     const yeses = () => items().filter(i => i.kind === 'yes');
+    const ynText = v => v === true ? 'Yes' : v === 'na' ? 'N/A' : 'No';
     let step = 0;
 
     function frame(body, nextLabel) {
@@ -2079,7 +2084,7 @@ document.addEventListener('DOMContentLoaded', function() {
           <select id="wz-nation">${Object.entries(RentUKLib.NATIONS).map(([k, label]) => `<option value="${k}" ${k === answers.nation ? 'selected' : ''}>${label}</option>`).join('')}</select>
           <label class="wizard-label" for="wz-rent">Monthly rent (optional)</label>
           <input id="wz-rent" type="number" min="0" step="1" placeholder="£" value="${esc(answers.rent)}">
-          <p class="wizard-hint">🔒 Stays on this device. No account, no sign-up.</p>
+          <p class="wizard-hint wizard-lock">${ICON.lock}Stays on this device. No account, no sign-up.</p>
           <p class="wizard-hint"><a href="?demo" class="demo-link">Just looking? Try the demo first →</a></p>`, 'Next →');
       } else if (step === 1) {
         frame(`
@@ -2088,7 +2093,8 @@ document.addEventListener('DOMContentLoaded', function() {
           <p class="wizard-hint">Not sure? Leave it blank and add it later.</p>
           ${dates().map(i => `
             <label class="wizard-label" for="wz-${i.key}">${esc(i.label)} <small>${esc(i.hint)}</small></label>
-            <input id="wz-${i.key}" type="date" max="${todayIso()}" value="${esc(answers.compliance[i.key] || '')}">`).join('')}`, 'Next →');
+            <input id="wz-${i.key}" type="date" max="${todayIso()}" value="${esc(answers.compliance[i.key] === 'na' ? '' : answers.compliance[i.key] || '')}">${i.canNA ? `
+            <label class="wizard-na"><input type="checkbox" id="wz-na-${i.key}" ${answers.compliance[i.key] === 'na' ? 'checked' : ''}> Not applicable</label>` : ''}`).join('')}`, 'Next →');
       } else if (step === 2) {
         frame(`
           <p class="wizard-kicker">Step 3 of 3</p>
@@ -2096,21 +2102,27 @@ document.addEventListener('DOMContentLoaded', function() {
           ${yeses().map(i => `
             <div class="yn-row">
               <span>${esc(i.label)}<small>${esc(i.hint)}</small></span>
-              <button class="yn ${answers.compliance[i.key] ? 'on' : ''}" data-key="${esc(i.key)}" aria-pressed="${!!answers.compliance[i.key]}">${answers.compliance[i.key] ? 'Yes' : 'No'}</button>
+              <button class="yn ${answers.compliance[i.key] === true ? 'on' : answers.compliance[i.key] === 'na' ? 'na' : ''}" data-key="${esc(i.key)}" aria-label="${esc(i.label)}: ${ynText(answers.compliance[i.key])}. Tap to change.">${ynText(answers.compliance[i.key])}</button>
             </div>`).join('')}`, 'See my score →');
         overlay.querySelectorAll('.yn').forEach(b => b.onclick = () => {
-          answers.compliance[b.dataset.key] = !answers.compliance[b.dataset.key];
+          // No, then Yes, then Not applicable (only where the rule allows it), then back to No.
+          const key = b.dataset.key, cur = answers.compliance[key], item = yeses().find(i => i.key === key);
+          if (cur === true && item && item.canNA) answers.compliance[key] = 'na';
+          else if (cur === true || cur === 'na') delete answers.compliance[key];
+          else answers.compliance[key] = true;
           render();
+          const again = overlay.querySelector(`.yn[data-key="${key}"]`);
+          if (again) again.focus();
         });
       } else {
         const r = RentUKLib.complianceScore(answers.compliance, todayIso(), answers.nation);
-        const todo = r.items.filter(i => i.status !== 'ok').slice(0, 3);
+        const todo = r.items.filter(i => i.legal && i.status !== 'ok' && i.status !== 'na').slice(0, 3);
         frame(`
           <p class="wizard-kicker">All set</p>
-          <h3>Your compliance score</h3>
+          <h3>Your checks score</h3>
           <div class="wizard-score">${scoreRing(r.score, r.level, 150)}</div>
-          ${todo.length ? `<p class="wizard-hint">Next to fix:</p><ul class="wizard-todo">${todo.map(i => `<li><span aria-hidden="true">${STATUS_ICON[i.status]}</span> ${esc(i.label)}</li>`).join('')}</ul>`
-            : '<p class="wizard-hint">🎉 Everything you recorded is up to date. Nice work.</p>'}`, 'Go to my dashboard');
+          ${todo.length ? `<p class="wizard-hint">Next to fix:</p><ul class="wizard-todo">${todo.map(i => `<li><span class="todo-ico st-${esc(i.status)}" aria-hidden="true">${STATUS_ICON[i.status] || ICON.info}</span> ${esc(i.label)}</li>`).join('')}</ul>`
+            : '<p class="wizard-hint">Everything you recorded is up to date. Nice work.</p>'}`, 'Go to my dashboard');
         animateScores(overlay);
       }
     }
@@ -2125,7 +2137,9 @@ document.addEventListener('DOMContentLoaded', function() {
       } else if (step === 1) {
         dates().forEach(i => {
           const v = overlay.querySelector('#wz-' + i.key).value;
-          if (v) answers.compliance[i.key] = v; else delete answers.compliance[i.key];
+          const na = overlay.querySelector('#wz-na-' + i.key);
+          if (na && na.checked) answers.compliance[i.key] = 'na';
+          else if (v) answers.compliance[i.key] = v; else delete answers.compliance[i.key];
         });
       } else if (step === 2) {
         const rent = parseFloat(answers.rent);
