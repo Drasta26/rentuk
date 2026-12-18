@@ -117,6 +117,8 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 ## Relay live and visit counts (18 Dec 2026, version 2026-12-18.7; owner approved both)
 - Relay: the batch 1 code (`relay/worker.mjs`, same bytes as `main`) was deployed through the Cloudflare dashboard on 18 Dec 2026, and `ALLOWED_ORIGINS` there is now only `https://rentuk.bimuti.com`. The binding is named `RATE_LIMITER`. Checked live from the site: a badly shaped chat is refused (400) and a real question is answered (200). The dashboard editor mangles typed code unless auto-closing brackets, auto-indent and suggestions are turned off in its settings first.
 - Visit counts (owner chose "count at Cloudflare, no script"): the site was already behind the Cloudflare proxy, so Cloudflare's own dashboard (bimuti.com → Analytics) shows totals. No analytics script is in the app and none may be added. Both privacy notices now say that GitHub and Cloudflare deliver the pages and that Cloudflare shows visit totals only.
+## Relay prompt refresh (18 Dec 2026; owner approved)
+- `relay/worker.mjs` system prompt: law date now 18 December 2026; the England register is described as open (West Midlands first, windows to 14 Nov 2027); "no analytics code in the app" plus who delivers the site; tax calculator and summary named as Premium. `relay/system-line-for-dashboard.js` regenerated from it. Deployed through the Cloudflare dashboard the same day.
 - Still to do in a later relay update (needs the owner's approval): the relay's system prompt still says the law was checked on 18 November 2026 and that the England register is "not yet in force".
 
 ## Voice: a British woman's voice (18 Dec 2026, version 2026-12-18.8; owner feedback "the voice is British male")
