@@ -28,7 +28,7 @@ jobs:
         with:
           node-version: 22
       - name: Install the Claude SDK (only used when a page changed)
-        run: npm install --no-save --no-audit --no-fund @anthropic-ai/sdk
+        run: npm install --no-save --no-audit --no-fund --ignore-scripts @anthropic-ai/sdk@1.23.0 # exact version: this job holds a write token
       - name: Check official sources
         run: node scripts/rules-watch.mjs
         env:

@@ -6,7 +6,7 @@ The steps below are kept as the record of how it was switched on, and for switch
 ## Why GitHub Pages
 - Free, https by default (phones need https to install an app and run it offline).
 - Only serves the app's files. Your data never leaves your device. No accounts, no analytics code. (Since the site moved behind Cloudflare, Cloudflare's dashboard shows visit totals only.)
-- Address will be: `https://drasta26.github.io/rentuk/`
+- Address: `https://rentuk.bimuti.com/` (custom domain since 19 Nov 2026; `https://drasta26.github.io/rentuk/` redirects there).
 
 ## Before switching on (checks)
 1. `npm test` passes.
@@ -41,3 +41,10 @@ Settings → Pages → Unpublish site (or `gh api -X DELETE repos/Drasta26/rentu
 ## Later (optional)
 - Your own domain (e.g. rentuk.co.uk): add a `CNAME` file and DNS records. Costs the domain fee only.
 - Moving the app files into a `docs/` folder is not needed.
+
+## Protect `main` (owner, 2 minutes; recommended 18 Dec 2026)
+Every push to `main` goes live, and the daily rules watch holds a token that can push. Branch protection makes a pull request plus a green Tests run the only way in:
+1. GitHub → `Drasta26/rentuk` → Settings → Branches (or Rules → Rulesets) → Add rule for `main`.
+2. Tick "Require a pull request before merging" and "Require status checks to pass", and pick the `test` check (from the Tests workflow).
+3. Tick "Do not allow bypassing the above settings" if you want it to apply to admins too (you can still merge your own PRs once Tests pass).
+4. Save.

@@ -399,7 +399,7 @@ test('taxSummary adds up recorded rent and costs by category inside the tax year
     { propertyId: 'a', date: '2026-08-01', amount: 300, category: 'insurance' }, { propertyId: 'b', date: '2025-12-01', amount: 999, category: 'other' }];
   const s = taxSummary(props, costs, pays, 2026, '2026-12-18');
   assert.equal(s.to, '2026-12-18');
-  assert.deepEqual(s.rows[0], { id: 'a', name: 'A', rent: 1800, byCategory: { repairs: 200.5, insurance: 300 }, costs: 500.5, net: 1299.5 });
+  assert.deepEqual(s.rows[0], { id: 'a', name: 'A', rent: 1800, byCategory: { repairs: 200.5, insurance: 300 }, costs: 500.5, finance: 0, net: 1299.5 });
   assert.equal(s.rows[1].rent, 0);
   assert.equal(s.rent, 1800);
   assert.equal(s.costs, 500.5);

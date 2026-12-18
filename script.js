@@ -1,5 +1,12 @@
 // Wait for DOM to be fully loaded before running app
 document.addEventListener('DOMContentLoaded', function() {
+  // Never run inside another site's frame (GitHub Pages can't send a frame-blocking header, so the app refuses instead).
+  let framed = true;
+  try { framed = window.top !== window.self; } catch (e) { framed = true; }
+  if (framed) {
+    document.body.innerHTML = '<p style="padding:24px;text-align:center;font:16px system-ui,sans-serif">RentUK only runs on its own page. <a href="https://rentuk.bimuti.com/" target="_top" rel="noopener">Open RentUK</a></p>';
+    return;
+  }
   const esc = window.RentUKLib.escapeHtml;
   // Today's date on this device's clock (so BST evenings are not counted as tomorrow or yesterday).
   const localIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -15,8 +22,7 @@ document.addEventListener('DOMContentLoaded', function() {
   let store;
   try { store = window.localStorage; store.getItem('_'); } catch (e) { store = null; }
   const hasRealData = !!store && asList(readJson(store, 'properties', []), []).length > 0;
-  const isPreview = false; // the sample dashboard on first visit was too much at once
-  const isDemo = params.has('demo') || isPreview;
+  const isDemo = params.has('demo');
   const storageMissing = !store && !isDemo;
   if (!store || isDemo) store = memoryStore();
   if (isDemo) writeAll(store, window.RentUKLib.demoData(localIso()));
@@ -289,11 +295,11 @@ document.addEventListener('DOMContentLoaded', function() {
     RentUKLib.sortIssues(issues.filter(i => i.propertyId === p.id && i.status !== 'done' && i.priority === 'urgent'))
       .forEach(i => add(1, 'bad', `Urgent repair: ${i.title}`, RentUKLib.ISSUE_STATUS[i.status], { act: 'repairs' }));
     const r = checksFor(p, today);
-    r.items.filter(i => i.status === 'expired').forEach(i => add(2, 'bad', `${i.label} expired`, `on ${ukDate(i.expires)}`, { tab: 'checks' }));
-    r.items.filter(i => i.status === 'action').forEach(i => add(2, 'bad', `${i.label}: action required`, i.note, { tab: 'checks' }));
+    r.items.filter(i => i.status === 'expired').forEach(i => add(2, 'bad', `${i.label} expired`, `on ${ukDate(i.expires)}`, { tab: 'checks', key: i.key }));
+    r.items.filter(i => i.status === 'action').forEach(i => add(2, 'bad', `${i.label}: action required`, i.note, { tab: 'checks', key: i.key }));
     const unsure = r.items.filter(i => i.status === 'unverified');
     if (unsure.length) add(5, 'warn', `${unsure.length} ${unsure.length === 1 ? 'check' : 'checks'} to confirm`, unsure.map(i => i.label).slice(0, 2).join(', ') + (unsure.length > 2 ? '…' : ''), { tab: 'checks' });
-    r.items.filter(i => i.status === 'soon').forEach(i => add(3, 'warn', `${i.label} due`, `by ${ukDate(i.expires)}`, { tab: 'checks' }));
+    r.items.filter(i => i.status === 'soon').forEach(i => add(3, 'warn', `${i.label} due`, `by ${ukDate(i.expires)}`, { tab: 'checks', key: i.key }));
     allDates(p).filter(d => !d.completed && d.dueDate && d.kind !== 'auto' && daysFrom(d.dueDate) <= 14)
       .forEach(d => add(3, daysFrom(d.dueDate) < 0 ? 'bad' : 'warn', d.name, whenText(d.dueDate), { tab: 'checks' }));
     const dep = RentUKLib.depositCheck(RentUKLib.nationOf(p), p.tenant, today);
@@ -377,7 +383,7 @@ document.addEventListener('DOMContentLoaded', function() {
       const r = checksFor(p, today);
       const legal = r.items.filter(i => i.legal && i.status !== 'na');
       const done = legal.filter(i => i.status === 'ok').length;
-      const nav = it => `data-action="attn" data-prop="${esc(it.propId)}" ${it.tab ? `data-go="${it.tab}"` : ''} ${it.act ? `data-act="${it.act}"` : ''}`;
+      const nav = it => `data-action="attn" data-prop="${esc(it.propId)}" ${it.tab ? `data-go="${it.tab}"` : ''} ${it.act ? `data-act="${it.act}"` : ''} ${it.key ? `data-key="${esc(it.key)}"` : ''}`;
       const row = it => `
         <button class="row attn-row tone-${it.tone}" ${nav(it)}>
           <span class="attn-dot" aria-hidden="true"></span>
@@ -426,7 +432,7 @@ document.addEventListener('DOMContentLoaded', function() {
         </div>`;
       return `
         <div class="screen-head">
-          ${scoreRing(r.score, r.level, 64)}
+          ${scoreRing(r.score, r.level, 64, nothingRecorded(r.items))}
           <div class="grow"><h2>Checks &amp; dates</h2><p>${done} of ${legal.length} legal checks up to date · ${esc(nationName(p))}</p></div>
           <button class="icon-btn" data-action="share" aria-label="Share my score (no personal details)">${ICON.megaphone}</button>
         </div>
@@ -434,7 +440,7 @@ document.addEventListener('DOMContentLoaded', function() {
         ${pager('checks', [...r.items.map(i => ({ t: 'check', i })), { t: 'head' }, ...checkDates(p).map(d => ({ t: 'date', d }))], h, 330, 70,
           x => x.t === 'check' ? row(x.i) : x.t === 'date' ? dateRow(x.d) : `
           <div class="list-head dates-head"><span>Your dates</span><button class="pill-btn" data-action="calendar">${ICON.dates}Add to calendar</button></div>`)}
-        <p class="fine">${esc(nationName(p))} rules, checked against official sources on ${esc(RentUKLib.RULES_VERIFIED)}${rulesStale()}. Based on what you record: a guide, not legal advice. <button class="link-btn inline" data-action="upcoming">What’s changing</button></p>`;
+        ${newChecksNote(p, r)}<p class="fine">${esc(nationName(p))} rules, checked against official sources on ${esc(RentUKLib.RULES_VERIFIED)}${rulesStale()}. Based on what you record: a guide, not legal advice. <button class="link-btn inline" data-action="upcoming">What’s changing</button></p>`;
     },
 
     money(p, h) {
@@ -458,6 +464,7 @@ document.addEventListener('DOMContentLoaded', function() {
             <p>Tax on that profit is about</p>
             <div class="bands"><span><strong>${money(est.taxAt.basic)}</strong>basic 20%</span><span><strong>${money(est.taxAt.higher)}</strong>higher 40%</span><span><strong>${money(est.taxAt.additional)}</strong>top 45%</span></div>
           </div>
+          ${est.finance ? `<p class="fine">Mortgage interest ${money(est.finance)} is not taken off the rent. ${est.credit ? `It gives a 20% tax credit of about ${money(est.credit)}, already taken off the tax above.` : 'Using the £1,000 allowance instead gives less tax here, and the allowance can’t be combined with the mortgage interest credit.'}</p>` : ''}
           ${FAB_COST}<div class="note tone-${est.mtd.due ? 'warn' : 'ok'}">${est.mtd.due
             ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}. Rent is over ${money(est.mtd.over)}.`
             : 'Making Tax Digital is not triggered by your rent alone.'}</div>
@@ -824,7 +831,7 @@ document.addEventListener('DOMContentLoaded', function() {
     </button>`;
 
   const FAB_COST = `<button class="fab" data-action="add-expense" aria-label="Add a cost">${ICON.plus}</button>`;
-  const CATEGORY = { maintenance: ['wrench', 'Maintenance'], repairs: ['hammer', 'Repairs'], insurance: ['checks', 'Insurance'], utilities: ['bolt', 'Utilities'], other: ['sparkle', 'Other'] };
+  const CATEGORY = { maintenance: ['wrench', 'Maintenance'], repairs: ['hammer', 'Repairs'], insurance: ['checks', 'Insurance'], utilities: ['bolt', 'Utilities'], mortgage: ['house', 'Mortgage interest'], other: ['sparkle', 'Other'] };
   const money2 = n => (Number(n) < 0 ? '−' : '') + '£' + Math.abs(Number(n || 0)).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   function onAppClick(e) {
@@ -845,7 +852,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const p = getCurrentProperty();
     const actions = {
       setup: showSetupWizard,
-      'add-property': () => isPreview ? location.assign(location.pathname + '?setup') : showSetupWizard(),
+      'add-property': () => showSetupWizard(),
       'edit-property': () => propertySheet(p),
       menu: menuSheet,
       properties: propertiesSheet,
@@ -874,6 +881,8 @@ document.addEventListener('DOMContentLoaded', function() {
         // Overdue rent: open the Rent view (not whichever Money view was open last) with the payment form ready.
         if (t.dataset.act === 'rent') { screen = 'money'; moneyView = 'rent'; render(true); paymentSheet(getCurrentProperty()); }
         else if (t.dataset.act === 'repairs') { screen = 'property'; propView = 'repairs'; render(true); }
+        // One check that needs doing: open that check's form straight away, with the Checks tab behind it.
+        else if (t.dataset.key && t.dataset.go === 'checks') { go('checks'); checkInfoSheet(t.dataset.key); }
         else if (t.dataset.act === 'tenant') { render(); tenantSheet(getCurrentProperty()); }
         else if (t.dataset.act === 'tenant-dep') { render(); tenantSheet(getCurrentProperty(), 'dep'); }
         else go(t.dataset.go || 'home');
@@ -1138,7 +1147,7 @@ document.addEventListener('DOMContentLoaded', function() {
       </div>
       <button class="btn btn-add" id="p-add">${ICON.plus}Add a property</button>`, s => {
       s.querySelectorAll('.pick').forEach(b => b.onclick = () => { closeSheet(); Object.keys(pageAt).forEach(k => delete pageAt[k]); setCurrentProperty(b.dataset.id); });
-      s.querySelector('#p-add').onclick = () => { closeSheet(); if (isPreview) location.assign(location.pathname + '?setup'); else showSetupWizard(); };
+      s.querySelector('#p-add').onclick = () => { closeSheet(); showSetupWizard(); };
     });
   }
 
@@ -1228,16 +1237,52 @@ document.addEventListener('DOMContentLoaded', function() {
       <div class="stack">
         <button class="btn" id="g-export">${ICON.down}Save backup to phone or cloud</button>
         <button class="link-btn" id="g-lock">${ICON.lock}Save it with a password instead (optional)</button>
+        ${!isDemo && documents.length ? `<button class="link-btn" id="g-docs">${ICON.doc}Save all documents too (${documents.length}), as the backup leaves them out</button>` : ''}
         <label class="btn btn-ghost">${ICON.up}Restore from a backup<input type="file" id="g-import" accept="application/json,.json" hidden></label>
         <button class="link-btn" id="g-how">How do I restore?</button>
         <button class="btn btn-danger" id="delete-all-btn">${ICON.trash}Delete all my data</button>
       </div>`, s => {
       s.querySelector('#g-export').onclick = () => exportData();
       s.querySelector('#g-lock').onclick = lockedBackupSheet;
+      const docsBtn = s.querySelector('#g-docs');
+      if (docsBtn) docsBtn.onclick = () => saveAllDocuments(docsBtn);
       s.querySelector('#g-import').onchange = ev => { closeSheet(); importData(ev); };
       s.querySelector('#g-how').onclick = restoreGuide;
       s.querySelector('#delete-all-btn').onclick = () => { closeSheet(); confirmDeleteAll(); };
     });
+  }
+
+  // Documents live in this browser's file storage and are not inside the backup file (it would be too big for phones).
+  // This hands every stored document to the share sheet in one go ("Save to Files", a cloud drive), or downloads them on a computer.
+  async function saveAllDocuments(btn) {
+    if (!fileStore()) return showCustomAlert('This browser can’t store files, so there are none to save.', 'Files unavailable');
+    if (btn) btn.disabled = true;
+    const files = [];
+    const propName = id => { const p = properties.find(x => String(x.id) === String(id)); return p ? p.name : ''; };
+    for (const d of documents) {
+      try {
+        const blob = await fileStore().get(d.id);
+        if (!blob) continue;
+        const ext = d.mime === 'application/pdf' ? '.pdf' : '.' + String(d.mime).split('/')[1];
+        const name = `${propName(d.propertyId) ? propName(d.propertyId) + ' - ' : ''}${d.name}`.replace(/[^\w .-]+/g, '_').slice(0, 120) + ext;
+        files.push(new File([blob], name, { type: RentUKLib.DOC_MIME.includes(d.mime) ? d.mime : 'application/octet-stream' }));
+      } catch (e) { /* skip a file this browser can't read */ }
+    }
+    if (btn) btn.disabled = false;
+    const missing = documents.length - files.length;
+    const note = missing ? ` ${missing} ${missing === 1 ? 'document was' : 'documents were'} not found in this browser (added on another device or before a restore).` : '';
+    if (!files.length) return showCustomAlert('No document files are stored in this browser.' + note, 'Nothing to save');
+    const phone = window.matchMedia('(pointer: coarse)').matches;
+    if (phone && navigator.canShare && navigator.canShare({ files })) {
+      try { await navigator.share({ files, title: 'RentUK documents' }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    files.forEach((f, i) => setTimeout(() => {
+      const url = URL.createObjectURL(f);
+      const a = document.createElement('a'); a.href = url; a.download = f.name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+    }, i * 400));
+    if (note) showCustomAlert(`Saving ${files.length} ${files.length === 1 ? 'document' : 'documents'}.` + note, 'Documents');
   }
 
   // Optional: protect the backup file with a password. Off unless the landlord chooses it here.
@@ -1299,19 +1344,20 @@ document.addEventListener('DOMContentLoaded', function() {
           <table>
             <tr><th>Rent received</th>${n(r.rent)}</tr>
             ${Object.entries(r.byCategory).map(([k, v]) => `<tr class="sub"><td>Costs: ${esc(catName(k))}</td>${n(v)}</tr>`).join('')}
-            <tr><th>Total costs</th>${n(r.costs)}</tr>
+            <tr><th>Total costs${r.finance ? ' (not mortgage interest)' : ''}</th>${n(r.costs)}</tr>
             <tr class="tot"><th>Rent less costs</th>${n(r.net)}</tr>
           </table>
         </section>`).join('')}
       <h2>Full-year estimate</h2>
       <table>
         <tr><th>Rent expected for the full year</th>${n(est.income)}</tr>
-        <tr><th>${est.useAllowance ? 'Property allowance' : 'Costs recorded'}</th>${n(est.useAllowance ? Math.min(1000, est.income) : est.costs)}</tr>
+        <tr><th>${est.useAllowance ? 'Property allowance' : 'Costs recorded (not mortgage interest)'}</th>${n(est.useAllowance ? Math.min(1000, est.income) : est.costs)}</tr>
         <tr class="tot"><th>Estimated profit</th>${n(est.profit)}</tr>
-        <tr class="sub"><td>Tax on that at 20% / 40% / 45%</td><td class="n">${money(est.taxAt.basic)} / ${money(est.taxAt.higher)} / ${money(est.taxAt.additional)}</td></tr>
+        ${est.credit ? `<tr class="sub"><td>Mortgage interest credit (20% of ${money2(est.finance)}, simplified)</td>${n(est.credit)}</tr>` : ''}
+        <tr class="sub"><td>Tax on that at 20% / 40% / 45%${est.credit ? ', after the credit' : ''}</td><td class="n">${money(est.taxAt.basic)} / ${money(est.taxAt.higher)} / ${money(est.taxAt.additional)}</td></tr>
       </table>
       <p class="meta">${est.mtd.due ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}: rent is over ${money(est.mtd.over)}.` : 'Making Tax Digital is not triggered by this rent alone.'}</p>
-      <p class="note">Made with RentUK from the payments and costs recorded in the app; these are not audited accounts. The estimate leaves out mortgage interest relief, other income, joint ownership and the personal allowance. A guide, not tax advice: check with HMRC or an accountant.</p>`;
+      <p class="note">Made with RentUK from the payments and costs recorded in the app; these are not audited accounts. Mortgage interest is listed but not counted in costs: it gives a 20% tax credit instead. The estimate leaves out other income, joint ownership, the personal allowance and HMRC’s other limits on that credit. A guide, not tax advice: check with HMRC or an accountant.</p>`;
   }
 
   // Ways to support RentUK: fund it, share it, follow along. Never nagging, never guilt.
@@ -1437,15 +1483,6 @@ document.addEventListener('DOMContentLoaded', function() {
     makeDialog(el, close);
     el.querySelector('#c-back').onclick = close;
     const body = el.querySelector('#c-body');
-    if (!CHAT_RELAY) {
-      body.innerHTML = `
-        <div class="chat-intro">
-          <img src="icons/assistant.svg" alt="" width="96" height="96" class="chat-avatar-lg">
-          <h2>Chat is unavailable</h2>
-          <p>The RentUK assistant can’t be reached right now. Please try again later.</p>
-        </div>`;
-      return;
-    }
     body.innerHTML = `
       <div class="chat-log" id="c-log" aria-live="polite"></div>
       <div class="chat-dock">
@@ -1508,7 +1545,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // Plain-English privacy notice (updated 18 Dec 2026). Keep in step with PRIVACY.md.
   function privacySheet() {
     openSheet('Privacy notice', `
-      <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it. Backups, reports and exports are made only when you choose, and you can protect a backup file with a password that never leaves your device; reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
+      <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it. Backups, reports and exports are made only when you choose, and you can protect a backup file with a password that never leaves your device. Backups list your documents but not the files themselves: use “Save all documents” for those. Reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
       <p class="story"><strong>No tracking.</strong> No accounts, cookies, adverts or trackers, and no analytics code in the app. The browser’s own storage is used only to make the app work. The app’s pages are delivered by GitHub and Cloudflare. Like any website host, they handle your internet (IP) address to send you the pages. Cloudflare counts visits on its own servers and shows us totals only, such as how many visits the site had. We cannot see who visited, and nothing you enter in the app is sent.</p>
       <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat.</p>
       <p class="story"><strong>If you support RentUK.</strong> Payments go through Ko-fi, which handles your card details; we never see them. Ko-fi shares the name and email you give it with us, and we use them only to say thank you and to reply.</p>
@@ -1521,7 +1558,9 @@ document.addEventListener('DOMContentLoaded', function() {
     openSheet('How the tax estimate works', `
       <p class="story">Rent is worked out from each tenant’s monthly rent and lease dates inside this tax year (6 April to 5 April). Costs are the ones you’ve added.</p>
       <p class="story">If your costs are under £1,000, the £1,000 property allowance gives a lower profit, so we use it. You can claim one or the other, not both.</p>
-      <p class="story">It leaves out mortgage interest relief, other income, joint ownership and your personal allowance. It’s a rough guide, not tax advice. Check with HMRC or an accountant.</p>`);
+      <p class="story">Mortgage interest (add it as a cost with the Mortgage interest category) is not taken off the rent. It gives a tax credit of 20% of the interest instead, worked out here on the lower of the interest and your profit. The credit can’t be combined with the £1,000 allowance.</p>
+      <p class="story">Rent counts until a tenancy is ended in RentUK; a fixed-term end date doesn’t stop it, because tenancies carry on until they end.</p>
+      <p class="story">It leaves out other income, joint ownership, your personal allowance and the other limits HMRC puts on the mortgage interest credit. It’s a rough guide, not tax advice. Check with HMRC or an accountant.</p>`);
   }
 
   function checkInfoSheet(key) {
@@ -1535,7 +1574,7 @@ document.addEventListener('DOMContentLoaded', function() {
     openSheet(esc(item.label), `
       <p class="kind-badge ${item.legal ? 'legal' : 'good'}">${item.legal ? 'Legal duty' : 'Good practice'} · ${esc(nationName(p))}</p>
       <p class="story">${esc(item.detail)}</p>
-      <p class="status-line st-${item.status}"><strong>${esc(item.statusLabel)}</strong>${item.status === 'ok' || item.status === 'soon' || item.status === 'expired' || item.status === 'action' ? ' · ' + statusText(item) : ''}</p>
+      <p class="status-line st-${item.status}"><strong>${esc(item.statusLabel)}</strong>${item.status === 'ok' || item.status === 'soon' || item.status === 'expired' || item.status === 'action' || (item.status === 'unverified' && item.note) ? ' · ' + statusText(item) : ''}</p>
       ${item.kind === 'date' ? `<div class="field-row">
         ${field('c-date', 'Date of the last one', 'date', isDate, `max="${todayIso()}"`)}
         ${item.key === 'epc' ? `<label class="field" for="c-epc"><span>Rating</span><select id="c-epc"><option value="">Not set</option>${RentUKLib.EPC_BANDS.map(b => `<option ${comp.epcRating === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>` : ''}
@@ -1565,6 +1604,13 @@ document.addEventListener('DOMContentLoaded', function() {
       const clear = s.querySelector('#c-clear');
       if (clear) clear.onclick = () => { closeSheet(); updateCompliance(key, ''); };
     });
+  }
+
+  // Checks added to the rules after this property was set up explain the dip in its score, until they are answered.
+  function newChecksNote(p, r) {
+    const fresh = r.items.filter(i => i.added && i.status === 'missing' && String(p.createdAt || '').slice(0, 10) < i.added);
+    if (!fresh.length) return '';
+    return `<p class="fine new-checks">New ${fresh.length === 1 ? 'check' : 'checks'} added on ${esc(ukDate(fresh[0].added))}: ${fresh.map(i => esc(i.label)).join(', ')}. Your score dips until you answer ${fresh.length === 1 ? 'it' : 'them'}.</p>`;
   }
 
   // Honest about age: rules are re-checked by hand, so say so when the last check is more than 30 days old.
@@ -1691,9 +1737,19 @@ document.addEventListener('DOMContentLoaded', function() {
     const bar = document.getElementById('backup-nudge');
     if (bar) bar.remove();
   }
+  // Don't ask for a backup the moment setup ends: wait for a real record (a payment, cost, repair, document or tenant)
+  // or for a day to pass since the first property was added.
+  function worthBackingUp() {
+    if (!properties.length) return false;
+    if (payments.length || expenses.length || issues.length || documents.length || properties.length > 1) return true;
+    if (properties.some(p => p.tenant && p.tenant.name)) return true;
+    const made = Date.parse(properties[0].createdAt || '');
+    return !Number.isFinite(made) || Date.now() - made >= 24 * 60 * 60 * 1000;
+  }
+
   function maybeRemindBackup() {
     if (isDemo || !window.RentUKPwa || document.getElementById('backup-nudge') || document.getElementById('pwa-install')) return;
-    if (!window.RentUKLib.backupDue(Date.now(), properties.length > 0, metaGet(BACKUP_AT), metaGet(BACKUP_SNOOZE))) return;
+    if (!window.RentUKLib.backupDue(Date.now(), worthBackingUp(), metaGet(BACKUP_AT), metaGet(BACKUP_SNOOZE))) return;
     const ever = metaGet(BACKUP_AT) > 0;
     window.RentUKPwa.showBar('backup-nudge',
       ever ? 'Time for a fresh backup. We can’t recover your data for you.' : 'Save a backup. We can’t recover your data for you.',
@@ -1817,7 +1873,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function statusText(item) {
     if (item.status === 'na') return 'Not applicable';
-    if (item.status === 'unverified') return 'Unable to verify: you marked it not sure';
+    if (item.status === 'unverified') return item.note ? esc(item.note) : 'Unable to verify: you marked it not sure';
     if (item.status === 'action') return esc(item.note);
     if (item.kind === 'yes') return item.status === 'ok' ? 'Done' : 'Action required';
     if (item.status === 'missing') return 'Action required: add the date of the last one';
@@ -1825,8 +1881,12 @@ document.addEventListener('DOMContentLoaded', function() {
     return item.status === 'soon' ? `Expiring soon: renew by ${esc(ukDate(item.expires))} · ${item.daysLeft === 1 ? '1 day' : item.daysLeft + ' days'} left` : `Up to date until ${esc(ukDate(item.expires))}`;
   }
 
-  function scoreRing(score, level, size) {
-    return `<div class="score-ring level-${level}" style="--p:${score}; --size:${size}px" role="img" aria-label="Compliance score ${score} out of 100">
+  // Nothing recorded yet: show a dash, not a score of 0, so a new landlord is not told they scored nothing.
+  const nothingRecorded = items => { const legal = items.filter(i => i.legal && i.status !== 'na'); return legal.length > 0 && legal.every(i => i.status === 'missing'); };
+  function scoreRing(score, level, size, empty) {
+    if (empty) return `<div class="score-ring level-low" style="--p:0; --size:${size}px" role="img" aria-label="Checks score: nothing recorded yet">
+      <span class="score-num" aria-hidden="true">–</span></div>`;
+    return `<div class="score-ring level-${level}" style="--p:${score}; --size:${size}px" role="img" aria-label="Checks score ${score} out of 100">
       <span class="score-num" data-target="${score}" aria-hidden="true">${score}</span></div>`;
   }
 
@@ -1853,6 +1913,10 @@ document.addEventListener('DOMContentLoaded', function() {
     property.compliance = { ...(property.compliance || {}) };
     if (value === '' || value === false) delete property.compliance[key];
     else property.compliance[key] = value;
+    // Remember when "not applicable" was chosen, so rules that change by region (England register) can ask again later.
+    const since = { ...(property.compliance.naSince || {}) };
+    if (value === 'na') since[key] = todayIso(); else delete since[key];
+    if (Object.keys(since).length) property.compliance.naSince = since; else delete property.compliance.naSince;
     saveData();
     loadDashboard();
   }
@@ -2091,7 +2155,7 @@ document.addEventListener('DOMContentLoaded', function() {
       <h2>Signatures</h2>
       <table><tr><th>Landlord</th><th>Tenant</th></tr><tr><td style="height:56px">Signed:<br>Date:</td><td>Signed:<br>Date:</td></tr></table>
 
-      <p class="note">Made with RentUK. Checklist for ${esc(nationName(p))}, based on official guidance checked on ${esc(RentUKLib.RULES_VERIFIED)}. Informational only, not legal advice.</p>
+      <p class="note">Made with RentUK (free at rentuk.bimuti.com). Checklist for ${esc(nationName(p))}, based on official guidance checked on ${esc(RentUKLib.RULES_VERIFIED)}. Informational only, not legal advice.</p>
       `;
     showPrintView(`Move-in pack – ${p.name}`, body);
   }
@@ -2101,7 +2165,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const bar = document.createElement('div');
     bar.className = 'demo-banner';
     const exit = location.pathname + (hasRealData ? '' : '?setup');
-    bar.innerHTML = `<span>${isPreview ? 'Preview · nothing is saved' : 'Demo · nothing is saved'}</span>
+    bar.innerHTML = `<span>Demo · nothing is saved</span>
       <a href="${esc(exit)}" class="demo-exit">${hasRealData ? 'Use my own' : 'Set up mine'} →</a>`;
     document.querySelector('.topbar').before(bar);
   }
@@ -2149,6 +2213,8 @@ document.addEventListener('DOMContentLoaded', function() {
       const back = overlay.querySelector('.wizard-back');
       if (back) back.onclick = () => { step--; render(); };
       overlay.querySelector('.wizard-next').onclick = next;
+      const addHome = overlay.querySelector('[data-action="wz-add-home"]');
+      if (addHome) addHome.onclick = () => window.RentUKPwa.add();
       const first = overlay.querySelector('input, .yn');
       if (first) first.focus();
     }
@@ -2164,6 +2230,7 @@ document.addEventListener('DOMContentLoaded', function() {
           <label class="wizard-label" for="wz-rent">Monthly rent (optional)</label>
           <input id="wz-rent" type="number" min="0" step="1" placeholder="£" value="${esc(answers.rent)}">
           <p class="wizard-hint wizard-lock">${ICON.lock}Stays on this device. No account, no sign-up.</p>
+          ${window.RentUKPwa && window.RentUKPwa.iosInBrowser && window.RentUKPwa.iosInBrowser() ? `<p class="wizard-hint">On iPhone, <button class="link-btn inline" data-action="wz-add-home">add RentUK to your home screen</button> first and set up there: what you enter in Safari stays in Safari and doesn’t move into the home-screen app.</p>` : ''}
           <p class="wizard-hint"><a href="?demo" class="demo-link">Just looking? Try the demo first →</a></p>`, 'Next →');
       } else if (step === 1) {
         frame(`
@@ -2199,7 +2266,8 @@ document.addEventListener('DOMContentLoaded', function() {
         frame(`
           <p class="wizard-kicker">All set</p>
           <h3>Your checks score</h3>
-          <div class="wizard-score">${scoreRing(r.score, r.level, 150)}</div>
+          <div class="wizard-score">${scoreRing(r.score, r.level, 150, nothingRecorded(r.items))}</div>
+          ${nothingRecorded(r.items) ? '<p class="wizard-hint">Nothing recorded yet. Your score appears as soon as you add a date or a yes.</p>' : ''}
           ${todo.length ? `<p class="wizard-hint">Next to fix:</p><ul class="wizard-todo">${todo.map(i => `<li><span class="todo-ico st-${esc(i.status)}" aria-hidden="true">${STATUS_ICON[i.status] || ICON.info}</span> ${esc(i.label)}</li>`).join('')}</ul>`
             : '<p class="wizard-hint">Everything you recorded is up to date. Nice work.</p>'}`, 'Go to my dashboard');
         animateScores(overlay);
@@ -2228,7 +2296,7 @@ document.addEventListener('DOMContentLoaded', function() {
           address: '',
           nation: answers.nation,
           tenant: null,
-          compliance: RentUKLib.cleanCompliance(answers.compliance),
+          compliance: RentUKLib.cleanCompliance({ ...answers.compliance, naSince: Object.fromEntries(Object.entries(answers.compliance).filter(([, v]) => v === 'na').map(([k]) => [k, todayIso()])) }),
           createdAt: new Date().toISOString()
         };
         if (Number.isFinite(rent) && rent > 0) {

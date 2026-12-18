@@ -28,7 +28,7 @@ UK landlords with one to a dozen or so properties who want a private tool instea
 That's it. There is no account, and no server ever holds your data (the optional chat passes questions through a small relay; see Data and privacy). Add `?demo` to the address (for example `index.html?demo`) to try it with made-up sample data.
 
 ## Install on your phone or computer
-RentUK is an installable web app (PWA): once installed it opens full screen like a normal app and works with no internet connection. Installing needs the app to be served over `https://`; opening `index.html` straight from a folder works, but cannot be installed or used offline. The hosted app is at https://drasta26.github.io/rentuk/.
+RentUK is an installable web app (PWA): once installed it opens full screen like a normal app and works with no internet connection. Installing needs the app to be served over `https://`; opening `index.html` straight from a folder works, but cannot be installed or used offline. The hosted app is at https://rentuk.bimuti.com/ (GitHub Pages; the old github.io address redirects there).
 
 - **iPhone or iPad (Safari):** open RentUK, tap **Share**, then **Add to Home Screen**.
 - **Android (Chrome):** open RentUK and tap **Install app** at the bottom of the screen, or use the menu (⋮) then **Install app**.
@@ -52,15 +52,15 @@ npm test
 ```
 
 ## Data and privacy
-Full notice: [PRIVACY.md](PRIVACY.md) (also in the app under More → About).
+Full notice: [PRIVACY.md](PRIVACY.md) (also in the app under Menu → Why RentUK? → Read our privacy notice).
 - Your property data stays in your browser on your device. We never receive it. No accounts or trackers, and no analytics code in the app (Cloudflare, which delivers the site, shows us visit totals only).
 - Optional Ask RentUK chat: if you use it, the questions you type pass through our small chat relay to Anthropic, the maker of Claude. You need no account or key. The relay never logs or stores them, and we never see them.
 - Use **Export** to save a backup file and **Import** to restore it or move to another browser.
-- **Delete all my data** (More → Your data, type DELETE to confirm) removes everything RentUK keeps on this device. It cannot be undone.
+- **Delete all my data** (Menu → Your data, type DELETE to confirm) removes everything RentUK keeps on this device. It cannot be undone.
 - This repository contains no real personal data. Use made-up details when testing.
 
 ## Status
-Early stage and not yet deployed. First built on Replit in 2025 (with Firebase sign-in); moved to GitHub in October 2026 as a local-only version with Firebase and sign-in removed. The Replit project had no git history, so history here starts at the move.
+Live at https://rentuk.bimuti.com/ since 19 Nov 2026, free for everyone (optional Ko-fi support). First built on Replit in 2025 (with Firebase sign-in); moved to GitHub in October 2026 as a local-only version with Firebase and sign-in removed. The Replit project had no git history, so history here starts at the move.
 
 Compliance reminders are informational only and are not legal advice.
 
