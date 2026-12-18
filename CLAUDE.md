@@ -139,4 +139,4 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - No Premium tier. Tax calculator, tax summary and the accountant export are free for everyone. Removed the Premium lock panel, labels, the signed-code system (`checkPremiumCode`, `scripts/premium-codes.mjs`, `PREMIUM.md`, its tests) and the Premium wording in the app, `index.html` meta, `README.md` and both privacy notices. The sections above about Premium and codes are history only.
 - Support stays optional through the existing Ko-fi link (`SUPPORT_URL`, Menu → Support RentUK).
 - The owner's old signing key in `~/.rentuk/` on their Mac is no longer used.
-- Relay prompt (`relay/worker.mjs`) still mentions "paid premium extras" and "Premium extras" until it is updated and redeployed with the owner's approval.
+- Relay prompt (`relay/worker.mjs`) updated to say RentUK is free with no paid tier, and deployed through the Cloudflare dashboard on 18 Dec 2026 with the owner's approval (deployed code matches the repo; live answer checked).
