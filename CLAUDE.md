@@ -130,3 +130,7 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - A leaked code: add its serial to `PREMIUM_REVOKED` in `lib.js` and release. Serials and dates are logged in `~/.rentuk/premium-codes.csv`. A shared code keeps working until revoked; only a server could stop that, which the foundation avoids.
 - Unlock links open in the browser, not in a home-screen app on iPhone (separate storage), so emails should give the code to paste too. See `PREMIUM.md`.
 - Both privacy notices say Ko-fi shares the supporter's name and email, used only to send the code and reply, and that the code is checked on the device.
+
+## Voice and video chat removed (18 Dec 2026, version 2026-12-18.10; owner: "remove the voice and video chat for now")
+- Removed the microphone button, "Read answers aloud", the voice consent sheet, `pickBritishVoice`/`speak`, the "Video chat · Premium · coming soon" label, their icons and styles, and the voice lines in both privacy notices. The voice notes above are history only. Premium is now the tax calculator, tax summary and accountant export.
+- To bring voice back later, see git history (PRs 16 and 19).

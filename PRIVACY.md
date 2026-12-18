@@ -17,7 +17,6 @@ Your question, the earlier questions and answers in that chat, and which UK nati
 - Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it.
 - Anthropic handles your question under its own privacy policy and may keep it for a limited time.
 - Please don't type names, addresses or other personal details into the chat.
-- Voice (optional, Premium) uses your phone's own speech tools. To turn speech into text, your browser may send what you say to its maker (for example Apple or Google). Answers are read aloud on your device. RentUK receives only the words, the same as if you had typed them.
 
 ## If you support RentUK or buy Premium
 Payments go through Ko-fi, which handles your card details; we never see them. Ko-fi shares the name and email you give it with us, and we use your email only to send your Premium code and to reply. The code holds only a serial number and the day it was made. It is checked on your device, and nothing is sent to us when you unlock.
