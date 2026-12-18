@@ -9,7 +9,6 @@ const MAX_TURNS = 11; // the latest question plus up to five earlier questions a
 const MAX_ANSWER_CHARS = 8000; // each earlier answer sent back with the chat
 const MAX_OUTPUT_TOKENS = 1500;
 const MAX_QUESTION_CHARS = 2000;
-const MAX_SUMMARY_CHARS = 1500;
 
 const SYSTEM = `You are the assistant inside RentUK, a private app for landlords anywhere in the UK.
 Help with renting rules, landlord safety checks, deposits, tenancies, rental income and tax, and running a let property.
@@ -62,7 +61,7 @@ export function checkMessages(messages) {
     if (m.role !== want) return false;
     if (m.role === 'user') return typeof m.content === 'string' && m.content.trim().length > 0 && m.content.length <= MAX_QUESTION_CHARS;
     return Array.isArray(m.content) && m.content.length <= 4 &&
-      m.content.every(b => b && (b.type === 'text' || b.type === 'thinking')) &&
+      m.content.every(b => b && b.type === 'text' && typeof b.text === 'string') &&
       JSON.stringify(m.content).length <= MAX_ANSWER_CHARS;
   }) && messages[messages.length - 1].role === 'user';
 }
@@ -77,18 +76,17 @@ export default {
     if (request.method !== 'POST') return reply(405, { error: 'method' }, origin);
     if (!env.ANTHROPIC_API_KEY) return reply(503, { error: 'not configured' }, origin);
 
-    if (env.RATE_LIMITER) {
-      const who = request.headers.get('cf-connecting-ip') || 'unknown';
-      const { success } = await env.RATE_LIMITER.limit({ key: who });
-      if (!success) return reply(429, { error: 'slow down' }, origin);
-    }
+    // Fail closed: without the rate limiter the relay answers nobody, so a missing binding can never mean unlimited use.
+    if (!env.RATE_LIMITER) return reply(503, { error: 'not configured' }, origin);
+    const who = request.headers.get('cf-connecting-ip') || 'unknown';
+    const { success } = await env.RATE_LIMITER.limit({ key: who });
+    if (!success) return reply(429, { error: 'slow down' }, origin);
 
     const raw = await request.text();
     if (raw.length > MAX_BODY_BYTES) return reply(413, { error: 'too large' }, origin);
     let input;
     try { input = JSON.parse(raw); } catch (e) { return reply(400, { error: 'bad json' }, origin); }
     if (!input || !checkMessages(input.messages)) return reply(400, { error: 'bad messages' }, origin);
-    const summary = typeof input.summary === 'string' ? input.summary.slice(0, MAX_SUMMARY_CHARS) : '';
 
     const upstream = await fetch(ANTHROPIC_URL, {
       method: 'POST',
@@ -102,12 +100,14 @@ export default {
         model: MODEL,
         max_tokens: MAX_OUTPUT_TOKENS,
         output_config: { effort: 'low' },
-        fallbacks: 'default',
-        system: summary ? SYSTEM + '\n\n' + summary : SYSTEM,
+        fallbacks: 'default', // if the model declines a question, Anthropic re-runs it on its default fallback model (see README)
+        system: SYSTEM,
         messages: input.messages
       })
     });
-    // Pass Anthropic's answer straight back; it never contains the key.
-    return new Response(await upstream.text(), { status: upstream.status, headers: { 'content-type': 'application/json', ...cors(origin) } });
+    // Errors go back as a plain status with no detail, so nothing about the owner's account or the API leaks.
+    if (!upstream.ok) return reply(upstream.status === 429 ? 429 : 502, { error: 'unavailable' }, origin);
+    // A good answer is passed straight back; it never contains the key.
+    return new Response(await upstream.text(), { status: 200, headers: { 'content-type': 'application/json', ...cors(origin) } });
   }
 };

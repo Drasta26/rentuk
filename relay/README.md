@@ -7,9 +7,13 @@ Lets app users chat without their own Anthropic key. The owner's key is stored a
 ## What it does
 - Accepts chat requests only from the RentUK site (`ALLOWED_ORIGINS` in `wrangler.toml`).
 - Fixes the model, the system prompt and the answer length; users cannot change them.
-- Limits each question to 2,000 characters and each chat to 30 turns.
+- Limits each question to 2,000 characters and each request to 11 turns (the latest question plus five earlier exchanges). Earlier answers must be plain text.
 - Rate-limits each visitor to about 10 questions a minute (approximate, per Cloudflare location).
 - Never logs or stores questions or answers.
+- Takes nothing but the chat messages: the app cannot add to the system prompt.
+- Fails closed: if the `RATE_LIMITER` binding is missing, it answers 503 and calls nobody. Check the binding exists (with exactly that name) before deploying.
+- On an error from Anthropic it returns only a status (429 or 502), never Anthropic's error text.
+- Sends `fallbacks: 'default'` (beta header `server-side-fallback-2026-07-01`): if the model declines a question, Anthropic re-runs the same request on its default fallback model, billed at that model's rates, so the visitor still gets an answer.
 
 The site check stops other websites, not scripts that fake the origin, so the spend limit below is the real cost control.
 

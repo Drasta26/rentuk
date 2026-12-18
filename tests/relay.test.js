@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const ORIGIN = 'https://rentuk.bimuti.com';
-const env = { ALLOWED_ORIGINS: ORIGIN, ANTHROPIC_API_KEY: 'test-key-not-real' };
+const env = { ALLOWED_ORIGINS: ORIGIN, ANTHROPIC_API_KEY: 'test-key-not-real', RATE_LIMITER: { limit: async () => ({ success: true }) } };
 const load = () => import('../relay/worker.mjs');
 const post = (body, origin = ORIGIN) => new Request('https://relay.test/', {
   method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: typeof body === 'string' ? body : JSON.stringify(body)
@@ -28,7 +28,9 @@ test('relay forwards a valid question with fixed model and secret key', async ()
   assert.equal(calls[0].body.model, 'claude-opus-5-5');
   assert.equal(calls[0].body.max_tokens, 1500);
   assert.equal(calls[0].opts.headers['x-api-key'], 'test-key-not-real');
-  assert.ok(calls[0].body.system.endsWith('Score 64'));
+  // Anything the caller adds (such as a summary) never reaches the system prompt.
+  assert.ok(!calls[0].body.system.includes('Score 64'));
+  assert.deepEqual(Object.keys(JSON.parse(calls[0].opts.body)).sort(), ['fallbacks', 'max_tokens', 'messages', 'model', 'output_config', 'system']);
   assert.ok(!(await res.text()).includes('test-key-not-real'));
 });
 
@@ -65,4 +67,24 @@ test('relay rate-limits a busy visitor', async () => {
   const limited = { ...env, RATE_LIMITER: { limit: async () => ({ success: false }) } };
   assert.equal((await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }] }), limited)).status, 429);
   assert.equal(calls.length, 0);
+});
+
+test('relay fails closed without a rate limiter and accepts only text in earlier answers', async () => {
+  const { default: worker, checkMessages } = await load();
+  const calls = stubAnthropic();
+  const noLimiter = { ALLOWED_ORIGINS: ORIGIN, ANTHROPIC_API_KEY: 'test-key-not-real' };
+  assert.equal((await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }] }), noLimiter)).status, 503);
+  assert.equal(calls.length, 0);
+  assert.ok(!checkMessages([{ role: 'user', content: 'a' }, { role: 'assistant', content: [{ type: 'thinking', thinking: 'x' }] }, { role: 'user', content: 'b' }]));
+  assert.ok(!checkMessages([{ role: 'user', content: 'a' }, { role: 'assistant', content: [{ type: 'text' }] }, { role: 'user', content: 'b' }]));
+});
+
+test('relay hides Anthropic error details', async () => {
+  const { default: worker } = await load();
+  global.fetch = async () => new Response(JSON.stringify({ error: { type: 'billing_error', message: 'Your credit balance is too low' } }), { status: 400 });
+  const res = await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }] }), env);
+  assert.equal(res.status, 502);
+  assert.deepEqual(await res.json(), { error: 'unavailable' });
+  global.fetch = async () => new Response('{"error":{"type":"rate_limit_error"}}', { status: 429 });
+  assert.equal((await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }] }), env)).status, 429);
 });
