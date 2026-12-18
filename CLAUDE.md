@@ -101,9 +101,15 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - `npm run e2e` (`tests/e2e/smoke.mjs`): headless Chromium at 390x844 and 320x568 with the date fixed. Covers the landing page, the full setup wizard and reload, every tab in demo mode, Sort it on overdue rent, and the chat request body. Fails on any console error or any request to another site. Needs Playwright (`npm install --no-save playwright`, then `npx playwright install chromium`); `npm test` still needs no packages.
 - Documents: "Save a copy" on the document sheet uses the phone share sheet (as the viewer already did), because iPhones ignore download links.
 - Removed unused `.own-key` styles. Added `robots.txt` pointing at the sitemap.
-- Still waiting on the owner: what to do with the "Voice and video chat" and "Premium" labels.
+- The "Voice and video chat" and "Premium" labels: see the Premium and voice section below.
 
 ## Backup password and guide pages (18 Dec 2026, version 2026-12-18.5; owner decisions the same day)
 - Open costs page: the owner chose to drop the promise, so it is removed from the Foundation above. Do not promise one.
 - Backup password (optional, off by default): Menu → Your data → "Save it with a password instead". AES-256-GCM with a PBKDF2-SHA-256 key (600,000 rounds), done on the device with Web Crypto (`lockBackup` / `unlockBackup` in `lib.js`). Restore spots a protected file and asks for the password. A forgotten password cannot be recovered, and the sheet says so. Ordinary backups are unchanged.
 - Guide pages for search: `guides/` (index plus England, Wales, Scotland, Northern Ireland), built from `rules.js` by `node scripts/make-guides.js`. Re-run it after every rules change; a test fails if the pages are out of date. Plain HTML and `guides/guide.css` only, no scripts. Listed in `sitemap.xml`.
+
+## Premium and voice chat (18 Dec 2026, version 2026-12-18.6; owner decisions the same day)
+- Premium is pay what you want, unlocked on trust (no account, no code, no server): `hasPremium()` reads the `rentukPremium` note in this browser; `premiumSheet()` links to Ko-fi and has "I've supported: unlock Premium". Demo mode shows Premium as an example. The note is not in backups and Delete all leaves it.
+- Premium features: Tax calculator (Money → Tax, locked until unlocked), Tax summary (`taxSummary` in `lib.js`, printable page of rent received and costs by category for the tax year plus the full-year estimate), Export for accountant, and voice chat.
+- Voice chat (owner chose the free route): the phone's own speech tools, British English (`britishVoice()` prefers a woman's en-GB voice where the phone names one; quality depends on the phone). Microphone button beside Send and a "Read answers aloud" button in the chat header, both off until chosen. A sheet explains, before first use, that the browser may send speech to its maker (Apple, Google) to turn it into text; both privacy notices say the same. RentUK and the relay only ever receive the words as normal chat text. Not tested on a real phone.
+- Not built: a realistic cloud voice and a video face. Both need a paid outside provider, the owner's account, a relay change and a privacy-notice change; the owner chose "free ones now" on 18 Dec 2026. The chat still shows "Video chat · Premium · coming soon".

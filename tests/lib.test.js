@@ -388,3 +388,21 @@ test('validateBackup cleans maintenance issues and keeps the link from a cost to
   assert.equal(i.priority, 'routine'); assert.equal(i.status, 'booked'); assert.equal(i.quote, 120); assert.equal(i.cost, null);
   assert.equal(r.data.expenses[0].issueId, 'iss_1');
 });
+
+const { taxSummary } = require('../lib.js');
+
+test('taxSummary adds up recorded rent and costs by category inside the tax year only', () => {
+  const props = [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }];
+  const pays = [{ propertyId: 'a', date: '2026-05-01', amount: 900 }, { propertyId: 'a', date: '2026-06-01', amount: 900 },
+    { propertyId: 'b', date: '2026-03-01', amount: 500 }, { propertyId: 'a', date: '2027-01-05', amount: 900 }];
+  const costs = [{ propertyId: 'a', date: '2026-05-10', amount: 120.5, category: 'repairs' }, { propertyId: 'a', date: '2026-07-01', amount: 80, category: 'repairs' },
+    { propertyId: 'a', date: '2026-08-01', amount: 300, category: 'insurance' }, { propertyId: 'b', date: '2025-12-01', amount: 999, category: 'other' }];
+  const s = taxSummary(props, costs, pays, 2026, '2026-12-18');
+  assert.equal(s.to, '2026-12-18');
+  assert.deepEqual(s.rows[0], { id: 'a', name: 'A', rent: 1800, byCategory: { repairs: 200.5, insurance: 300 }, costs: 500.5, net: 1299.5 });
+  assert.equal(s.rows[1].rent, 0);
+  assert.equal(s.rent, 1800);
+  assert.equal(s.costs, 500.5);
+  assert.equal(s.net, 1299.5);
+  assert.equal(s.allowanceBetter, true);
+});
