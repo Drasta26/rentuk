@@ -214,7 +214,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
 .stats-2 { grid-template-columns: 1fr 1fr; }
 .stat { padding: 12px; border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 4px; }
-.stat small { font-size: 0.66rem; }
+.stat small { font-size: 0.72rem; }
 .stat strong { font-size: 1.08rem; }
 .stat-hi strong { color: var(--ok); }
 .big-stat { padding: 20px; border-radius: var(--radius); display: flex; flex-direction: column; gap: 4px; }
@@ -347,7 +347,14 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .wizard-back { color: var(--muted); font-size: 1rem; min-height: 44px; padding: 0 8px; }
 .wizard-score { display: grid; place-items: center; margin: 10px 0; }
 .wizard-todo { list-style: none; padding: 0; }
-.wizard-todo li { padding: 4px 0; }
+.wizard-todo li { padding: 4px 0; display: flex; align-items: center; gap: 8px; }
+.todo-ico svg { width: 18px; height: 18px; display: block; color: var(--muted); }
+.todo-ico.st-expired svg { color: var(--bad, #b91c1c); }
+.todo-ico.st-soon svg { color: var(--warn, #b45309); }
+.wizard-lock svg { width: 16px; height: 16px; vertical-align: -3px; margin-right: 6px; color: var(--ok); }
+.wizard-na { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--muted); font-size: 0.9rem; }
+.wizard-na input { width: 20px; height: 20px; }
+.yn.na { background: #64748b; border-color: #64748b; color: #fff; }
 #delete-all-dialog label { display: block; margin-top: 12px; }
 #delete-all-dialog input { width: 100%; margin-top: 6px; }
 
@@ -522,7 +529,7 @@ body::before {
   .bento .ichip svg { width: 16px; height: 16px; }
   .bento .tile { gap: 2px; padding: 12px 14px; }
   .bento .tile-body strong { font-size: 0.98rem; -webkit-line-clamp: 1; }
-  .bento .tile-body small { font-size: 0.66rem; }
+  .bento .tile-body small { font-size: 0.72rem; }
 }
 
 /* ---- Two-colour system (17 Nov 2026): deep indigo = needs a look, sky blue = calm. Urgency is shown by an amber cue, not a third colour. ---- */
@@ -818,7 +825,7 @@ body:has(.wizard-overlay, .sheet-overlay, #chat-screen, #custom-alert) :is(#pwa-
   .rent-card { flex-direction: row; align-items: center; }
   .rent-card .btn { min-height: 44px; padding: 0 12px; font-size: 0.88rem; }
   .rent-card strong { font-size: 1.2rem; }
-  .screen-money .stat small { font-size: 0.6rem; }
+  .screen-money .stat small { font-size: 0.68rem; }
   .screen-money .stat strong { font-size: 0.95rem; }
   .screen-property .tile { padding: 8px 10px; }
   .screen-property .tile .ichip { width: 30px; height: 30px; border-radius: 10px; }

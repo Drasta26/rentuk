@@ -88,3 +88,10 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Still could not verify on 18 Dec 2026: any NI legionella duty for home landlords (kept as good practice); NI longer notice-to-quit periods (consulted on, not in force); whether Wales has set a security-deposit cap (2019 guidance says no limit); GOV.UK shows "How to rent" as withdrawn in search but the page text read did not say so.
 - The Checks screen says how old the rules are once the last check is more than 30 days ago (`rulesAgeDays`). A test fails if a line under `upcoming` has a date earlier than `VERIFIED`.
 - Chat: the open property's nation is added to the first question sent (shown under the chat box and in the privacy notice). Nothing else is added.
+
+## Fixes within the existing design, batch 3 (18 Dec 2026, version 2026-12-18.3)
+- "Sort it" on overdue rent opens Money → Rent with the payment form ready (one month's rent filled in), whichever Money view was open last.
+- One prompt at a time: Home's "Add to your home screen" card waits while a bottom bar (backup reminder, update) is showing. This also stops the Home task card being cut off on 320px phones.
+- Setup wizard: "Not applicable" for the checks that allow it (tick box under a date; Yes/No buttons cycle No, Yes, N/A); heading says "Your checks score"; emoji replaced by the app's line icons.
+- Smallest figures labels slightly larger (0.6–0.66rem to 0.68–0.72rem).
+- No layout or look changes: owner rule (18 Dec 2026) is tidy-ups and fixes only, no redesign.
