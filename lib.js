@@ -58,6 +58,16 @@
 
   // Score 0-100 for one property in one nation, from what the landlord has recorded.
   // Each recorded value is a date (last check), true (done), 'na' (not applicable) or 'unsure'.
+  // Days since the rules were last checked by hand (VERIFIED is written like '18 December 2026'). 0 if unreadable.
+  function rulesAgeDays(todayIso) {
+    const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
+    const m = /^(\d{1,2}) (\w+) (\d{4})$/.exec(RULES.VERIFIED);
+    const month = m ? months.indexOf(m[2].toLowerCase()) : -1;
+    if (month < 0) return 0;
+    const iso = `${m[3]}-${String(month + 1).padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+    return Math.max(0, daysBetween(iso, todayIso));
+  }
+
   // Only legal duties count; not-applicable items are left out; up to date = 1, expiring soon = 0.5, else 0.
   function complianceScore(compliance, todayIso, nation) {
     const c = compliance || {};
@@ -379,10 +389,10 @@
     const properties = [
       { id: 'demo_maple', name: 'Maple Court flat (demo)', address: '1 Example Road, Sampletown', nation: 'england',
         tenant: tenant('Sam Example', 1150, 120), createdAt: todayIso,
-        compliance: { gas: ago(100), eicr: ago(400), epc: ago(1000), epcRating: 'C', deposit: true, alarms: true, rightToRent: true, rraInfo: true, licence: 'na', legionella: true } },
+        compliance: { gas: ago(100), eicr: ago(400), epc: ago(1000), epcRating: 'C', deposit: true, alarms: true, rightToRent: true, rraInfo: true, licence: 'na', legionella: true, prsRegister: true, ico: ago(100) } },
       { id: 'demo_oak', name: 'Oak Lane house (demo)', address: '2 Example Lane, Sampletown', nation: 'england',
         tenant: tenant('Alex Sample', 1450, 300), createdAt: todayIso,
-        compliance: { gas: ago(350), eicr: ago(1900), epc: ago(2000), epcRating: 'D', deposit: true, alarms: true, rightToRent: true, licence: 'na', legionella: true } },
+        compliance: { gas: ago(350), eicr: ago(1900), epc: ago(2000), epcRating: 'D', deposit: true, alarms: true, rightToRent: true, licence: 'na', legionella: true, prsRegister: 'na', ico: ago(200) } },
       { id: 'demo_station', name: 'Station Road studio (demo)', address: '3 Example Street, Sampletown', nation: 'england',
         tenant: tenant('Jo Test', 795, 30), createdAt: todayIso,
         compliance: { epc: ago(700), deposit: true } }
@@ -562,7 +572,7 @@
     return !lastBackup || now - lastBackup >= 30 * DAY_MS;
   }
 
-  const RentUKLib = { rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  const RentUKLib = { rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 

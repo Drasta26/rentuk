@@ -1,6 +1,6 @@
 // UK letting compliance rules by nation. Data only, used by lib.js.
 // Checked against official sources (GOV.UK, legislation.gov.uk, HSE, gov.wales, gov.scot/mygov.scot,
-// nidirect.gov.uk, communities-ni.gov.uk) on 18 November 2026. Informational only, not legal advice.
+// nidirect.gov.uk, communities-ni.gov.uk) on 18 December 2026. Informational only, not legal advice.
 // Re-check every rule before each release: letting law changes often.
 //
 // Fields: key (shared across nations where the same fact is recorded), label, kind ('date' = date of the last
@@ -10,7 +10,7 @@
 (function (root) {
   'use strict';
 
-  const VERIFIED = '18 November 2026';
+  const VERIFIED = '18 December 2026';
 
   const GAS = {
     key: 'gas', label: 'Gas safety check', kind: 'date', months: 12, legal: true, canNA: true,
@@ -34,6 +34,14 @@
     key: 'licence', label: 'Licence (HMO or council scheme)', kind: 'yes', legal: true, canNA: true,
     hint: 'Only if your home or area needs one', detail, url
   });
+
+  // UK-wide (Information Commissioner's Office). Exemptions exist, so the landlord may mark it not applicable.
+  const ICO = {
+    key: 'ico', label: 'ICO data protection fee', kind: 'date', months: 12, legal: true, canNA: true,
+    hint: 'Most landlords pay the ICO a yearly fee',
+    detail: 'If you keep tenants’ details on a phone or computer (tenancy agreements, references, contact details), the ICO says you normally need to pay its data protection fee every year. Use the ICO’s self-assessment to check. Mark it not applicable if the ICO check says you are exempt, for example when an agent fully manages the property and you only receive rent and statements. Enter the date you last paid.',
+    url: 'https://ico.org.uk/for-organisations/data-protection-fee/paying-a-data-protection-fee-what-do-you-need-to-know/real-estate-sector/'
+  };
 
   const NATION_RULES = {
     england: {
@@ -60,17 +68,21 @@
           hint: 'Renters’ Rights Act: written terms for new tenancies',
           detail: 'From 1 May 2026, new tenancies need written information on the terms before the tenancy starts. Existing written tenancies needed the government’s Renters’ Rights Act Information Sheet by 31 May 2026. All private tenancies are now periodic and section 21 is abolished.',
           url: 'https://www.gov.uk/government/publications/the-renters-rights-act-information-sheet-2026' },
-        HMO('A mandatory HMO licence is needed for 5 or more people forming 2 or more households. Your council may also run additional HMO or selective licensing for your area. Check with the council; mark it not applicable if no licence is needed.',
+        HMO('A mandatory HMO licence is needed when 5 or more people from more than one household share a toilet, bathroom or kitchen. Your council may also run additional HMO or selective licensing for your area. Check with the council; mark it not applicable if no licence is needed.',
           'https://www.gov.uk/house-in-multiple-occupation-licence'),
-        LEGIONELLA(true, 'Landlords must assess and control the risk of legionella from water systems. A formal written assessment is not always required, but keeping a record is good practice.',
-          'https://www.hse.gov.uk/legionnaires/things-to-consider.htm')
+        LEGIONELLA(true, 'Landlords must assess and control the risk of legionella from water systems. A simple assessment is enough for most homes. You do not have to write it down, but keeping a record is good practice. Review it from time to time and when anything changes.',
+          'https://www.hse.gov.uk/legionnaires/legionella-landlords-responsibilities.htm'),
+        { key: 'prsRegister', label: 'Rental property registered', kind: 'yes', legal: true, canNA: true,
+          hint: 'New register, opening region by region to November 2027',
+          detail: 'Landlords in England must register themselves and each let property on the government’s Register your rental property service (£65 per property a year). Each region has a 3-month window: West Midlands 15 Dec 2026 to 14 Mar 2027; East of England 15 Jan to 14 Apr 2027; East Midlands 15 Feb to 14 May; South East 15 Mar to 14 Jun; Yorkshire and Humberside 15 Apr to 14 Jul; North West 15 May to 14 Aug; North East 15 Jun to 14 Sep; London 15 Jul to 14 Oct; South West 15 Aug to 14 Nov 2027. Councils can fine up to £7,000 for not registering. Mark it not applicable until your region’s window opens.',
+          url: 'https://www.gov.uk/guidance/register-your-rental-property-service-guidance-for-landlords' },
+        ICO
       ],
       upcoming: [
-        'Register your rental property (landlord database): opens 15 December 2026, region by region, starting in the West Midlands. Every region must be registered by 14 November 2027. Fee £65 per property per year.',
         'Landlord ombudsman: membership expected to become mandatory in 2028. Not yet in force.',
-        'Minimum EPC rating C by 1 October 2030: confirmed government policy, not yet law.',
-        'Awaab’s Law (damp and mould timescales) for private rentals: under consultation until 18 December 2026; no start date.',
-        'Decent Homes Standard for private rentals: planned for 2035.'
+        'Minimum energy standard of EPC C (on the new-style EPC) for all tenancies by 1 October 2030, with a £10,000 cost cap: confirmed government policy, not yet law.',
+        'Awaab’s Law (damp and mould timescales) for private rentals: under consultation until 31 December 2026; no start date.',
+        'Decent Homes Standard for private rentals: planned to apply from 2035.'
       ]
     },
     wales: {
@@ -78,7 +90,7 @@
         { ...GAS, url: 'https://www.gov.wales/renting-homes-checklist-landlords-and-tenants-html' },
         { key: 'eicr', label: 'Electrical Condition Report', kind: 'date', months: 60, legal: true, canNA: false,
           hint: 'At least every 5 years; copy within 14 days',
-          detail: 'A valid Electrical Condition Report is needed for each period of occupation, renewed at least every 5 years. Give the contract-holder a copy within 14 days. Without one, the home is treated as unfit for human habitation.',
+          detail: 'A valid Electrical Condition Report is needed for each period of occupation, renewed at least every 5 years. Give the contract-holder a copy within 14 days of the occupation date, or within 14 days of a later inspection. Without one, the home is treated as unfit for human habitation.',
           url: 'https://www.gov.wales/fitness-homes-human-habitation-guidance-landlords-html' },
         EPC('E', 'https://www.gov.uk/guidance/domestic-private-rented-property-minimum-energy-efficiency-standard-landlord-guidance'),
         { key: 'deposit', label: 'Deposit protected', kind: 'yes', legal: true, canNA: true,
@@ -99,11 +111,12 @@
           url: 'https://www.gov.wales/renting-homes-checklist-landlords-and-tenants-html' },
         HMO('HMO licensing applies under the Housing Act 2004, and councils may add additional licensing. Check with your council; mark it not applicable if no licence is needed.',
           'https://www.gov.wales/houses-multiple-occupation-hmo-licensing'),
-        LEGIONELLA(true, 'Landlords must assess and control the risk of legionella from water systems. Keeping a record of the assessment is good practice.',
-          'https://www.hse.gov.uk/legionnaires/')
+        LEGIONELLA(true, 'Landlords must assess and control the risk of legionella from water systems. A simple assessment is enough for most homes. Keeping a record is good practice.',
+          'https://www.hse.gov.uk/legionnaires/legionella-landlords-responsibilities.htm'),
+        ICO
       ],
       upcoming: [
-        'Minimum EPC rating C by 2030: proposed for England and Wales; whether Wales adopts the same date is not confirmed.'
+        'Minimum energy standard of EPC C (on the new-style EPC) by 1 October 2030: confirmed UK government policy for England and Wales, not yet law.'
       ]
     },
     scotland: {
@@ -117,26 +130,27 @@
         { key: 'deposit', label: 'Deposit lodged', kind: 'yes', legal: true, canNA: true,
           hint: 'Approved scheme within 30 working days; cap 2 months’ rent',
           detail: 'Lodge the deposit with an approved scheme within 30 working days of the tenancy starting, and give the required information. The cap is 2 months’ rent. Mark it not applicable if you took no deposit.',
-          url: 'https://www.mygov.scot/tenancy-deposits-landlords' },
+          url: 'https://www.mygov.scot/landlord-deposit/protection' },
         { key: 'alarms', label: 'Fire and CO alarms', kind: 'yes', legal: true, canNA: false,
           hint: 'Interlinked smoke and kitchen heat alarms; CO alarms',
-          detail: 'Ceiling-mounted, interlinked alarms: smoke alarms in the main living room and every hallway and landing, and a heat alarm in the kitchen. A carbon monoxide alarm in every room with a fixed combustion appliance or flue.',
-          url: 'https://www.gov.scot/publications/fire-safety-guidance-private-rented-properties/' },
+          detail: 'Ceiling-mounted, interlinked alarms: a smoke alarm in the room used most for daytime living and in every hallway and landing on each storey, and a heat alarm in every kitchen. A carbon monoxide alarm in every room with a fixed combustion appliance or flue.',
+          url: 'https://www.gov.scot/publications/tolerable-standard-guidance-satisfactory-fire-carbon-monoxide-detection/' },
         { key: 'landlordReg', label: 'Scottish Landlord Register', kind: 'date', months: 36, legal: true, canNA: false,
           hint: 'Register before letting; renew every 3 years',
-          detail: 'Register with the council before letting and renew every 3 years. Adverts must show your registration number. Enter the date you last registered or renewed.',
+          detail: 'Register on the Scottish Landlord Register before letting and renew every 3 years. Adverts must show your registration number. Enter the date you last registered or renewed.',
           url: 'https://www.mygov.scot/landlord-registration' },
         { key: 'prtTerms', label: 'Tenancy terms and notes given', kind: 'yes', legal: true, canNA: false,
           hint: 'Written terms and supporting notes by the end of day one',
           detail: 'Give the written terms of the private residential tenancy, with the Easy Read Notes or Statutory Terms Supporting Notes, by the end of the day the tenancy starts.',
           url: 'https://www.gov.scot/publications/private-residential-tenancy-statutory-terms-supporting-notes-2/pages/6/' },
-        HMO('An HMO licence is needed when 3 or more unrelated people share. Check with your council; mark it not applicable if no licence is needed.',
-          'https://www.mygov.scot/landlord-registration'),
-        LEGIONELLA(true, 'Take reasonable steps to reduce the risk of legionella: assess before the first let and review at least every 2 years (government guidance).',
-          'https://www.mygov.scot/landlord-repairs', 24)
+        HMO('An HMO licence is needed when you let to 3 or more tenants who are not related to each other. Check with your council; mark it not applicable if no licence is needed.',
+          'https://www.mygov.scot/landlord-hmo-licence'),
+        LEGIONELLA(true, 'Assess the risk of legionella from the hot and cold water systems before the first let, and review it at least every 2 years (Repairing Standard statutory guidance).',
+          'https://www.gov.scot/publications/repairing-standard-statutory-guidance-private-landlords/pages/14/', 24),
+        ICO
       ],
       upcoming: [
-        'Rent control areas: the framework is in force since 1 April 2026, but no area has been designated yet.',
+        'Rent control areas: councils have had to assess rents since 1 April 2026 and report by 31 May 2027. No area has been designated yet. In a designated area, rent rises would be limited to CPI plus 1%, up to 6%.',
         'From 1 April 2027: a rent officer or tribunal cannot set rent above the increase the landlord proposed.',
         'Minimum energy standard for private rentals: proposed, not yet law.'
       ]
@@ -152,15 +166,15 @@
         EPC(null, 'https://www.communities-ni.gov.uk/articles/private-tenancies-act-northern-ireland-2022'),
         { key: 'deposit', label: 'Deposit protected', kind: 'yes', legal: true, canNA: true,
           hint: 'Within 28 days; information within 35 days; cap 1 month’s rent',
-          detail: 'Protect the deposit within 28 days of receiving it and give the scheme information within 35 days. The cap is 1 month’s rent. Mark it not applicable if you took no deposit.',
+          detail: 'Protect the deposit in an approved scheme within 28 days of receiving it and give the tenant the written information within 35 days. The cap is 1 month’s rent. Mark it not applicable if you took no deposit.',
           url: 'https://www.nidirect.gov.uk/articles/tenancy-deposit-scheme-information-landlords' },
         { key: 'alarms', label: 'Smoke, heat and CO alarms', kind: 'yes', legal: true, canNA: false,
           hint: 'Interlinked smoke and kitchen heat alarms; CO alarms',
           detail: 'A smoke alarm in the main living room and every circulation space on each storey, and a heat alarm in every kitchen, all interlinked. A carbon monoxide alarm in any room with a fixed combustion appliance or flue. Alarms must work at the start of each tenancy.',
           url: 'https://www.legislation.gov.uk/nisr/2024/123' },
         { key: 'landlordReg', label: 'NI Landlord Registration', kind: 'date', months: 36, legal: true, canNA: false,
-          hint: 'Register before letting; valid 3 years',
-          detail: 'Register with the Landlord Registration Scheme before letting; registration lasts 3 years. Enter the date you last registered or renewed.',
+          hint: 'All private landlords must register; valid 3 years',
+          detail: 'By law, all private landlords must register with the Landlord Registration Scheme; registration lasts 3 years. Enter the date you last registered or renewed.',
           url: 'https://www.nidirect.gov.uk/articles/landlord-registration-scheme' },
         { key: 'tin', label: 'Tenancy Information Notice', kind: 'yes', legal: true, canNA: false,
           hint: 'Within 28 days of the tenancy starting',
@@ -169,11 +183,12 @@
         HMO('HMO licensing applies under the Houses in Multiple Occupation Act (NI) 2016. Check with your council; mark it not applicable if no licence is needed.',
           'https://www.legislation.gov.uk/nia/2016/24/contents'),
         LEGIONELLA(false, 'Good practice: assess the risk of legionella from water systems. RentUK could not confirm a specific legal duty for Northern Ireland landlords, so this is not counted in your score.',
-          'https://www.hseni.gov.uk/')
+          'https://www.hseni.gov.uk/topics/legionella'),
+        ICO
       ],
       upcoming: [
         'Energy efficiency rules for private tenancies: in progress, no date set.',
-        'Notice-to-quit periods: official sources currently differ; check nidirect before serving any notice.'
+        'Notice to quit: longer landlord notice periods were consulted on in early 2026 and are not in force. Today’s minimums are 4 weeks (tenancy under 12 months), 8 weeks (12 months to 10 years) and 12 weeks (over 10 years). Check nidirect before serving any notice.'
       ]
     }
   };

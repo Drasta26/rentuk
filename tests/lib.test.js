@@ -115,7 +115,7 @@ const { complianceScore, cleanCompliance } = require('../lib.js');
 test('complianceScore is 0 for an empty checklist and 100 when all current', () => {
   assert.equal(complianceScore({}, '2026-10-30').score, 0);
   const all = { gas: '2026-06-01', eicr: '2025-01-01', epc: '2020-01-01',
-    deposit: true, alarms: true, rightToRent: true, rraInfo: true, licence: 'na', legionella: true };
+    deposit: true, alarms: true, rightToRent: true, rraInfo: true, licence: 'na', legionella: true, prsRegister: true, ico: '2026-06-01' };
   const r = complianceScore(all, '2026-10-30');
   assert.equal(r.score, 100);
   assert.equal(r.level, 'great');
@@ -129,7 +129,7 @@ test('complianceScore marks expired and due-soon certificates', () => {
   assert.equal(gas.expires, '2026-11-15');
   assert.equal(gas.daysLeft, 16);
   assert.equal(eicr.status, 'expired');
-  assert.equal(r.score, Math.round(0.5 / 9 * 100));
+  assert.equal(r.score, Math.round(0.5 / 11 * 100));
 });
 
 test('cleanCompliance keeps only known keys with valid values', () => {

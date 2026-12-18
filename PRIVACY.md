@@ -1,6 +1,6 @@
 # RentUK privacy notice
 
-Last updated 19 November 2026. The same notice is in the app under Menu (☰) → About and privacy.
+Last updated 18 December 2026. The same notice is in the app under Menu (☰) → About and privacy.
 
 ## Your property data stays on your device
 Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in your browser on your device. Documents you add (PDFs and photos) are stored in your browser's file storage on the same device. We never receive any of it. Backup files, reports and exports are created only when you choose, and saved wherever you choose; backup files list your documents but do not contain the files. Reports leave out tenant names and contact details unless you tick the box. "Delete all my data" removes everything from the device, including stored documents.
@@ -9,7 +9,7 @@ Properties, tenants, rent payments, deposit details, repairs, checks, dates and 
 No accounts, cookies, analytics, adverts or trackers. The browser's own storage is used only to make the app work.
 
 ## If you use the chat
-Your question and the earlier questions and answers in that chat go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer.
+Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example "Scotland") go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer.
 
 - The relay does not log or store them.
 - Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it.
