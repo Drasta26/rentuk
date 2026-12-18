@@ -616,57 +616,7 @@
     return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(String(locked.iv)) }, key, unb64(String(locked.data))));
   }
 
-  // ---- Premium codes (signed, checked on the device) ----
-  // The owner makes codes on their own computer with a private key (scripts/premium-codes.mjs). The app holds only the
-  // public key below, so it can check a code but never make one. Nothing is sent anywhere to check a code.
-  // A code holds a version, a serial number and the day it was made: no name, email or payment details.
-  // PREMIUM_PUBLIC is written by `node scripts/premium-codes.mjs init`. While it is null, no code can unlock Premium.
-  const PREMIUM_PUBLIC = { x: 'tbzEZtTbf-b51HAeqGwbdCYVDjz3NBC5tF48rBM5hnA', y: '6DuRyhYZzND5DHqumLfY8vUW9JiwCh7Xo1pSIOBulQw' };
-  // Serial numbers of codes that must stop working (for example, a code shared publicly). Add numbers, then release.
-  const PREMIUM_REVOKED = [];
-  const PREMIUM_EPOCH = Date.UTC(2026, 0, 1);
-  const b64url = bytes => b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-  const unb64url = text => unb64(text.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((text.length + 3) % 4));
-  // Accepts the code alone, with spaces or line breaks, or a whole unlock link.
-  function cleanPremiumCode(input) {
-    let s = String(input || '').trim();
-    const m = s.match(/[?&]unlock=([^&#\s]+)/);
-    if (m) { try { s = decodeURIComponent(m[1]); } catch (e) { s = m[1]; } }
-    s = s.replace(/\s+/g, '');
-    if (/^RUK1-/i.test(s)) s = s.slice(5);
-    return /^[A-Za-z0-9_-]{90,100}$/.test(s) ? 'RUK1-' + s : '';
-  }
-  async function checkPremiumCode(input, publicJwk = PREMIUM_PUBLIC, revoked = PREMIUM_REVOKED) {
-    const code = cleanPremiumCode(input);
-    if (!code) return { ok: false, reason: 'format' };
-    if (!publicJwk) return { ok: false, reason: 'not-set-up' };
-    let bytes;
-    try { bytes = unb64url(code.slice(5)); } catch (e) { return { ok: false, reason: 'format' }; }
-    if (bytes.length !== 71 || bytes[0] !== 1) return { ok: false, reason: 'format' };
-    const payload = bytes.slice(0, 7), sig = bytes.slice(7);
-    let good = false;
-    try {
-      const key = await subtle().importKey('jwk', { kty: 'EC', crv: 'P-256', x: publicJwk.x, y: publicJwk.y, ext: true }, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
-      good = await subtle().verify({ name: 'ECDSA', hash: 'SHA-256' }, key, sig, payload);
-    } catch (e) { good = false; }
-    if (!good) return { ok: false, reason: 'invalid' };
-    const serial = ((payload[1] << 24) >>> 0) + (payload[2] << 16) + (payload[3] << 8) + payload[4];
-    if (revoked.includes(serial)) return { ok: false, reason: 'revoked' };
-    const issued = new Date(PREMIUM_EPOCH + ((payload[5] << 8) + payload[6]) * DAY_MS).toISOString().slice(0, 10);
-    return { ok: true, code, serial, issued };
-  }
-  // Used by the owner's script and the tests: makes a code from a private key (never shipped in the app).
-  async function makePremiumCode(privateJwk, serial, dayIso) {
-    const day = Math.round((Date.parse(dayIso + 'T00:00:00Z') - PREMIUM_EPOCH) / DAY_MS);
-    if (!(serial >= 0 && serial <= 0xffffffff) || !(day >= 0 && day <= 0xffff)) throw new Error('bad serial or date');
-    const payload = new Uint8Array([1, (serial >>> 24) & 255, (serial >>> 16) & 255, (serial >>> 8) & 255, serial & 255, day >> 8, day & 255]);
-    const key = await subtle().importKey('jwk', privateJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
-    const sig = new Uint8Array(await subtle().sign({ name: 'ECDSA', hash: 'SHA-256' }, key, payload));
-    const all = new Uint8Array(71); all.set(payload); all.set(sig, 7);
-    return 'RUK1-' + b64url(all);
-  }
-
-  const RentUKLib = { cleanPremiumCode, checkPremiumCode, makePremiumCode, PREMIUM_READY: !!PREMIUM_PUBLIC, isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  const RentUKLib = { isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, taxSummary, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 

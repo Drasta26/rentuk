@@ -981,14 +981,6 @@ body:has(.wizard-overlay, .sheet-overlay, #chat-screen, #custom-alert) :is(#pwa-
 #doc-view .dv-frame { width: 100%; height: 100%; border: 0; background: #fff; }
 #doc-view .dv-img { max-width: 100%; height: auto; display: block; }
 
-/* Premium labels */
-.prem-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 0.66rem; font-weight: 800; letter-spacing: 0.02em; vertical-align: middle; }
-.prem-note { margin: 6px 0 0; font-size: 0.82rem; color: var(--muted); }
-.prem-lock { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
-.prem-lock .sub-h { display: flex; align-items: center; gap: 8px; margin: 0; }
-.prem-lock .sub-h svg { width: 20px; height: 20px; color: var(--brand-text); }
-.prem-lock p { color: var(--muted); line-height: 1.45; }
-
 /* Android installed app only (home-screen icon): keep the bottom menu clear of the system navigation bar. The browser and iPhone are unchanged. */
 @media (display-mode: standalone) {
   html.android .tabbar { bottom: max(40px, calc(env(safe-area-inset-bottom) + 12px)); }

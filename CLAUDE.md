@@ -134,3 +134,9 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 ## Voice and video chat removed (18 Dec 2026, version 2026-12-18.10; owner: "remove the voice and video chat for now")
 - Removed the microphone button, "Read answers aloud", the voice consent sheet, `pickBritishVoice`/`speak`, the "Video chat · Premium · coming soon" label, their icons and styles, and the voice lines in both privacy notices. The voice notes above are history only. Premium is now the tax calculator, tax summary and accountant export.
 - To bring voice back later, see git history (PRs 16 and 19).
+
+## Everything free, optional Ko-fi support (18 Dec 2026, version 2026-12-18.11; owner: "keep it free with Ko-fi fund if anyone willing")
+- No Premium tier. Tax calculator, tax summary and the accountant export are free for everyone. Removed the Premium lock panel, labels, the signed-code system (`checkPremiumCode`, `scripts/premium-codes.mjs`, `PREMIUM.md`, its tests) and the Premium wording in the app, `index.html` meta, `README.md` and both privacy notices. The sections above about Premium and codes are history only.
+- Support stays optional through the existing Ko-fi link (`SUPPORT_URL`, Menu → Support RentUK).
+- The owner's old signing key in `~/.rentuk/` on their Mac is no longer used.
+- Relay prompt (`relay/worker.mjs`) still mentions "paid premium extras" and "Premium extras" until it is updated and redeployed with the owner's approval.
