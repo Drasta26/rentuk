@@ -1,0 +1,103 @@
+// Builds the public guide pages in guides/ from rules.js, so the guides always say exactly what the app says.
+// Run after any change to rules.js:  node scripts/make-guides.js   (a unit test fails if the pages are out of date).
+// Plain HTML and CSS only: no scripts, no trackers, nothing loaded from other sites.
+'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { VERIFIED, NATION_RULES } = require('../rules.js');
+
+const SITE = 'https://rentuk.bimuti.com/';
+const NATIONS = [
+  ['england', 'England', 'england.html'],
+  ['wales', 'Wales', 'wales.html'],
+  ['scotland', 'Scotland', 'scotland.html'],
+  ['ni', 'Northern Ireland', 'northern-ireland.html']
+];
+const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const how = i => i.kind === 'date' ? (i.months % 12 === 0 ? `Renew every ${i.months / 12 === 1 ? 'year' : i.months / 12 + ' years'}` : `Renew every ${i.months} months`) : 'One-off or ongoing';
+
+function page({ file, title, description, body }) {
+  return `<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'self'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(description)}">
+<link rel="canonical" href="${SITE}guides/${file === 'index.html' ? '' : file}">
+<meta property="og:type" content="article">
+<meta property="og:site_name" content="RentUK">
+<meta property="og:locale" content="en_GB">
+<meta property="og:title" content="${esc(title)}">
+<meta property="og:description" content="${esc(description)}">
+<meta property="og:image" content="${SITE}icons/og-image.png">
+<link rel="icon" type="image/png" sizes="32x32" href="../icons/favicon-32.png">
+<link rel="stylesheet" href="guide.css">
+</head>
+<body>
+<header class="top"><a class="logo" href="../"><img src="../icons/favicon-32.png" alt="" width="28" height="28">RentUK</a><a class="btn" href="../?demo">Take a look</a></header>
+<main>
+${body}
+<section class="card cta">
+<h2>Keep these dates in one calm place</h2>
+<p>RentUK is a free app for UK landlords. It tracks these checks, your rent and your repairs, and reminds you before anything runs out. Your property data stays on your own phone: no account, no tracking.</p>
+<p><a class="btn" href="../?demo">Take a look</a> <a class="quiet" href="../?setup">or set up my property</a></p>
+</section>
+<p class="fine">Checked against official sources on ${esc(VERIFIED)}. This is a simplified guide, not legal advice. Rules change often: read the official page linked under each item before you act, and get advice if you are unsure.</p>
+</main>
+<footer><a href="./">All guides</a> · <a href="../">RentUK</a> · <a href="https://github.com/Drasta26/rentuk/blob/main/PRIVACY.md">Privacy</a><br>Your app. Your data. Your choice.</footer>
+</body>
+</html>
+`;
+}
+
+function nationPage([key, name, file]) {
+  const r = NATION_RULES[key];
+  const legal = r.items.filter(i => i.legal), good = r.items.filter(i => !i.legal);
+  const item = i => `<article class="card">
+<h3>${esc(i.label)}</h3>
+<p class="tag">${i.legal ? 'Legal duty' : 'Good practice'} · ${esc(how(i))}${i.canNA ? ' · may not apply to every let' : ''}</p>
+<p>${esc(i.detail)}</p>
+<p><a href="${esc(i.url)}" rel="noopener">Read the official source</a></p>
+</article>`;
+  const body = `<h1>Landlord legal checklist for ${esc(name)}</h1>
+<p class="lead">The ${legal.length} checks a private landlord in ${esc(name)} needs to keep up to date, in plain English, each with a link to the official source. Checked on ${esc(VERIFIED)}.</p>
+<nav class="jump" aria-label="Other nations">${NATIONS.filter(n => n[0] !== key).map(n => `<a href="${n[2]}">${esc(n[1])}</a>`).join(' ')}</nav>
+<h2>The checks</h2>
+${legal.map(item).join('\n')}
+${good.length ? `<h2>Good practice</h2>\n${good.map(item).join('\n')}` : ''}
+${r.upcoming.length ? `<h2>What’s changing</h2>
+<section class="card"><p>Announced changes that are not in force yet:</p><ul>${r.upcoming.map(u => `<li>${esc(u)}</li>`).join('')}</ul></section>` : ''}`;
+  return page({
+    file,
+    title: `Landlord legal checklist for ${name} (checked ${VERIFIED}) · RentUK`,
+    description: `Gas safety, electrical checks, EPC, deposit rules and more: the ${legal.length} legal checks for private landlords in ${name}, in plain English with official sources.`,
+    body
+  });
+}
+
+function indexPage() {
+  const body = `<h1>Landlord legal checklists for the UK</h1>
+<p class="lead">The rules for private landlords are different in each UK nation. Pick where your property is. Each guide lists the legal checks in plain English with a link to the official source. Checked on ${esc(VERIFIED)}.</p>
+<div class="grid">${NATIONS.map(([key, name, file]) => `<a class="card pick" href="${file}"><strong>${esc(name)}</strong><span>${NATION_RULES[key].items.filter(i => i.legal).length} legal checks</span></a>`).join('')}</div>`;
+  return page({
+    file: 'index.html',
+    title: 'Landlord legal checklists for England, Wales, Scotland and Northern Ireland · RentUK',
+    description: 'Plain-English checklists of what private landlords must keep up to date in each UK nation, with links to official sources.',
+    body
+  });
+}
+
+function build() {
+  const out = { 'index.html': indexPage() };
+  for (const n of NATIONS) out[n[2]] = nationPage(n);
+  return out;
+}
+
+if (require.main === module) {
+  const dir = path.join(__dirname, '..', 'guides');
+  for (const [file, html] of Object.entries(build())) fs.writeFileSync(path.join(dir, file), html);
+  console.log('Guides written to guides/');
+}
+module.exports = { build, NATIONS };

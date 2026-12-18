@@ -1228,14 +1228,50 @@ document.addEventListener('DOMContentLoaded', function() {
       ${isDemo ? '' : `<p class="fine">${metaGet(BACKUP_AT) ? 'Last backup: ' + new Date(metaGet(BACKUP_AT)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'No backup saved yet.'}</p>`}
       <div class="stack">
         <button class="btn" id="g-export">${ICON.down}Save backup to phone or cloud</button>
+        <button class="link-btn" id="g-lock">${ICON.lock}Save it with a password instead (optional)</button>
         <label class="btn btn-ghost">${ICON.up}Restore from a backup<input type="file" id="g-import" accept="application/json,.json" hidden></label>
         <button class="link-btn" id="g-how">How do I restore?</button>
         <button class="btn btn-danger" id="delete-all-btn">${ICON.trash}Delete all my data</button>
       </div>`, s => {
-      s.querySelector('#g-export').onclick = exportData;
+      s.querySelector('#g-export').onclick = () => exportData();
+      s.querySelector('#g-lock').onclick = lockedBackupSheet;
       s.querySelector('#g-import').onchange = ev => { closeSheet(); importData(ev); };
       s.querySelector('#g-how').onclick = restoreGuide;
       s.querySelector('#delete-all-btn').onclick = () => { closeSheet(); confirmDeleteAll(); };
+    });
+  }
+
+  // Optional: protect the backup file with a password. Off unless the landlord chooses it here.
+  function lockedBackupSheet() {
+    openSheet('Backup with a password', `
+      <p class="story">The backup file holds your tenants’ details. A password scrambles the file so only someone with the password can open it.</p>
+      <p class="story"><strong>If you forget the password, the backup is lost.</strong> We never see it and can’t reset it.</p>
+      ${field('bk-p1', 'Password (8 characters or more)', 'password', '', 'autocomplete="new-password" minlength="8" maxlength="200"')}
+      ${field('bk-p2', 'Type it again', 'password', '', 'autocomplete="new-password" maxlength="200"')}
+      <div class="sheet-actions"><button class="btn btn-quiet" id="bk-no">Cancel</button><button class="btn" id="bk-yes">Save protected backup</button></div>`, s => {
+      s.querySelector('#bk-no').onclick = dataSheet;
+      s.querySelector('#bk-yes').onclick = () => {
+        const a = s.querySelector('#bk-p1').value, b = s.querySelector('#bk-p2').value;
+        if (a.length < 8) return sheetError(s, 'Use at least 8 characters.');
+        if (a !== b) return sheetError(s, 'The two passwords don’t match.');
+        closeSheet(); exportData(a);
+      };
+    });
+  }
+
+  // A protected backup: ask for its password, then carry on with the normal restore checks.
+  function unlockBackupSheet(locked, onText) {
+    openSheet('Backup password', `
+      <p class="story">This backup is protected. Type the password you chose when you saved it.</p>
+      ${field('ub-p', 'Password', 'password', '', 'autocomplete="off" maxlength="200"')}
+      <div class="sheet-actions"><button class="btn btn-quiet" id="ub-no">Cancel</button><button class="btn" id="ub-yes">Open backup</button></div>`, s => {
+      s.querySelector('#ub-no').onclick = closeSheet;
+      s.querySelector('#ub-yes').onclick = async () => {
+        const btn = s.querySelector('#ub-yes');
+        btn.disabled = true;
+        try { const text = await RentUKLib.unlockBackup(locked, s.querySelector('#ub-p').value); closeSheet(); onText(text); }
+        catch (e) { btn.disabled = false; sheetError(s, 'That password didn’t open the backup. Check it and try again.'); }
+      };
     });
   }
 
@@ -1444,7 +1480,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // Plain-English privacy notice (updated 18 Dec 2026). Keep in step with PRIVACY.md.
   function privacySheet() {
     openSheet('Privacy notice', `
-      <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it. Backups, reports and exports are made only when you choose; reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
+      <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it. Backups, reports and exports are made only when you choose, and you can protect a backup file with a password that never leaves your device; reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
       <p class="story"><strong>No tracking.</strong> No accounts, cookies, analytics, adverts or trackers. The browser’s own storage is used only to make the app work.</p>
       <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat.</p>
       <p class="story"><strong>If you email us.</strong> Your message reaches us through a forwarding service (addy.io), which hides our address. We use your email address and message only to reply, and delete them if you ask.</p>
@@ -1587,8 +1623,12 @@ document.addEventListener('DOMContentLoaded', function() {
   // Export data functionality
   // Save a backup file. Phones (iPhone especially) ignore download links, so they get the share sheet
   // ("Save to Files", email, AirDrop); computers get a normal download.
-  async function exportData() {
-    const dataStr = JSON.stringify({ expenses, properties, currentPropertyId, reminders, aobReminders, payments, issues, documents }, null, 2);
+  async function exportData(password) {
+    let dataStr = JSON.stringify({ expenses, properties, currentPropertyId, reminders, aobReminders, payments, issues, documents }, null, 2);
+    if (typeof password === 'string' && password) {
+      try { dataStr = await RentUKLib.lockBackup(dataStr, password); }
+      catch (e) { showCustomAlert('This browser could not protect the backup with a password, so nothing was saved. Save a normal backup instead.', 'Backup not saved'); return; }
+    }
     const name = `RentUK backup ${new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })}.json`;
     const file = new File([dataStr], name, { type: 'application/json' });
     const phone = window.matchMedia('(pointer: coarse)').matches;
@@ -1668,9 +1708,19 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     const reader = new FileReader();
-    reader.onload = function(e) {
+    reader.onload = e => {
+      let parsed;
+      try { parsed = JSON.parse(e.target.result); } catch (error) { return showCustomAlert('Error importing data. Please check the file format.', 'RentUK says'); }
+      if (RentUKLib.isLockedBackup(parsed)) unlockBackupSheet(parsed, text => offerRestore(text));
+      else offerRestore(e.target.result);
+    };
+    reader.readAsText(file);
+  }
+
+  function offerRestore(text) {
+    {
       try {
-        const result = window.RentUKLib.validateBackup(JSON.parse(e.target.result));
+        const result = window.RentUKLib.validateBackup(JSON.parse(text));
         if (!result.ok) {
           showCustomAlert(result.error, 'RentUK says');
           return;
@@ -1688,8 +1738,7 @@ document.addEventListener('DOMContentLoaded', function() {
       } catch (error) {
         showCustomAlert('Error importing data. Please check the file format.', 'RentUK says');
       }
-    };
-    reader.readAsText(file);
+    }
   }
 
 

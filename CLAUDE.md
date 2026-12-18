@@ -70,7 +70,7 @@ Tagline: "Your app. Your data. Your choice."
 The 3 USPs, which are non-negotiable:
 1. **We never see your data.** Everything stays on the user's device. Users bring their own AI key. No accounts, no tracking, no tracking ads, nothing to breach.
 2. **You own everything.** Your app, your data, your key. Export, delete or take it anywhere. Open-source code anyone can check.
-3. **Fair by design.** Free core. Premium features at a fair price, always your choice. Optional pay-what-you-want support. No hidden charges or traps. Open costs page.
+3. **Fair by design.** Free core. Premium features at a fair price, always your choice. Optional pay-what-you-want support. No hidden charges or traps.
 
 Build rules: local-first storage; no analytics, trackers, ad networks or data-leaking third-party scripts; never log prompts or user content; always offer export and delete-all; never commit secrets (scan history before any push); made-up sample data only; MIT licence unless Asta says otherwise; truthful privacy claims ("we never see or store your data" if text goes to an AI provider). No adverts. A later support button uses "Support", not "Donate", with the copy "Built by one. Funded by many." UK English. If a request conflicts with this foundation, say so and suggest a compliant alternative.
 - Security and privacy (17 Nov 2026): Content Security Policy in `index.html` (scripts only from this site; network only to the relay and Anthropic), so never add inline `onclick` handlers or outside scripts. Privacy notice in the app (About → Read our privacy notice, and the chat footer) and in `PRIVACY.md`; keep both in step.
@@ -101,4 +101,9 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - `npm run e2e` (`tests/e2e/smoke.mjs`): headless Chromium at 390x844 and 320x568 with the date fixed. Covers the landing page, the full setup wizard and reload, every tab in demo mode, Sort it on overdue rent, and the chat request body. Fails on any console error or any request to another site. Needs Playwright (`npm install --no-save playwright`, then `npx playwright install chromium`); `npm test` still needs no packages.
 - Documents: "Save a copy" on the document sheet uses the phone share sheet (as the viewer already did), because iPhones ignore download links.
 - Removed unused `.own-key` styles. Added `robots.txt` pointing at the sitemap.
-- Not done, waiting on the owner: backup encryption (undecided), Open costs page (needs real figures), SEO pages, removing the "Voice and video chat" and "Premium" labels.
+- Still waiting on the owner: what to do with the "Voice and video chat" and "Premium" labels.
+
+## Backup password and guide pages (18 Dec 2026, version 2026-12-18.5; owner decisions the same day)
+- Open costs page: the owner chose to drop the promise, so it is removed from the Foundation above. Do not promise one.
+- Backup password (optional, off by default): Menu → Your data → "Save it with a password instead". AES-256-GCM with a PBKDF2-SHA-256 key (600,000 rounds), done on the device with Web Crypto (`lockBackup` / `unlockBackup` in `lib.js`). Restore spots a protected file and asks for the password. A forgotten password cannot be recovered, and the sheet says so. Ordinary backups are unchanged.
+- Guide pages for search: `guides/` (index plus England, Wales, Scotland, Northern Ireland), built from `rules.js` by `node scripts/make-guides.js`. Re-run it after every rules change; a test fails if the pages are out of date. Plain HTML and `guides/guide.css` only, no scripts. Listed in `sitemap.xml`.

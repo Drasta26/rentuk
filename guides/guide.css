@@ -1,0 +1,31 @@
+/* Guide pages: the same colours and soft cards as the app, as an ordinary scrolling page. */
+:root { --bg: #eef1fc; --text: #14183a; --muted: #565d82; --brand-text: #4338ca; --line: rgba(99, 102, 241, 0.16); }
+* { box-sizing: border-box; }
+body { margin: 0; background: linear-gradient(160deg, #eef1fc, #f3effc 55%, #ecf7f4); color: var(--text); font: 17px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+main, .top, footer { max-width: 720px; margin: 0 auto; padding: 0 18px; }
+.top { display: flex; align-items: center; justify-content: space-between; padding-top: 16px; padding-bottom: 8px; }
+.logo { display: inline-flex; align-items: center; gap: 8px; font-weight: 800; font-size: 1.15rem; color: var(--text); text-decoration: none; }
+.logo img { border-radius: 8px; }
+h1 { font-size: 1.9rem; line-height: 1.15; margin: 18px 0 10px; letter-spacing: -0.02em; }
+h2 { font-size: 1.3rem; margin: 30px 0 10px; }
+h3 { font-size: 1.1rem; margin: 0 0 4px; }
+.lead { color: var(--muted); font-size: 1.05rem; }
+a { color: var(--brand-text); font-weight: 600; }
+a:focus-visible { outline: 3px solid #facc15; outline-offset: 2px; border-radius: 6px; }
+.card { display: block; background: rgba(255, 255, 255, 0.86); border: 1px solid var(--line); border-radius: 24px; padding: 18px 20px; margin: 12px 0; box-shadow: 0 14px 32px -14px rgba(67, 56, 202, 0.32); }
+.card p { margin: 8px 0; }
+.card ul { padding-left: 20px; margin: 8px 0; }
+.card li { margin: 8px 0; }
+.tag { color: var(--muted); font-size: 0.88rem; font-weight: 600; }
+.btn { display: inline-block; min-height: 44px; padding: 10px 20px; border-radius: 999px; background: linear-gradient(135deg, #4f46e5, #6d5ef7); color: #fff; font-weight: 700; text-decoration: none; }
+.quiet { margin-left: 10px; }
+.jump { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+.jump a, .pick { text-decoration: none; }
+.jump a { padding: 8px 14px; min-height: 40px; border-radius: 999px; background: rgba(255, 255, 255, 0.8); border: 1px solid var(--line); }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.pick strong { display: block; font-size: 1.15rem; color: var(--text); }
+.pick span { color: var(--muted); font-weight: 500; }
+.cta { margin-top: 30px; }
+.cta h2 { margin-top: 0; }
+.fine { color: var(--muted); font-size: 0.85rem; }
+footer { color: var(--muted); font-size: 0.9rem; text-align: center; padding-top: 18px; padding-bottom: 40px; line-height: 1.9; }
