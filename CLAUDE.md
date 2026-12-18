@@ -140,3 +140,10 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Support stays optional through the existing Ko-fi link (`SUPPORT_URL`, Menu → Support RentUK).
 - The owner's old signing key in `~/.rentuk/` on their Mac is no longer used.
 - Relay prompt (`relay/worker.mjs`) updated to say RentUK is free with no paid tier, and deployed through the Cloudflare dashboard on 18 Dec 2026 with the owner's approval (deployed code matches the repo; live answer checked).
+
+## Daily rules watch (18 Dec 2026; owner: "app should update gov rules itself", "minimal time and effort")
+- `.github/workflows/rules-watch.yml` runs `scripts/rules-watch.mjs` daily (~6am UK) and on demand (Actions → Rules watch → Run workflow, with a dry-run tick box).
+- It fetches every `url` in `rules.js` plus two GOV.UK announcement feeds, keeps yesterday's text on the `rules-watch-state` branch (never deployed), and does nothing if nothing changed.
+- On a change it asks Claude (`claude-opus-5-5`, secret `ANTHROPIC_API_KEY`) whether `rules.js` is now wrong. Edit needed: applies it, sets `VERIFIED`, rebuilds guides, bumps the version, runs `npm test` and opens a PR assigned to the owner. Unclear: opens an issue. No key: opens an issue listing the changed pages. Broken source links (404 or 3 failed days): one issue.
+- It never pushes to `main`; the owner's merge is the approval. PRs opened by the workflow do not trigger the Tests workflow, so the PR body states the job's own `npm test` result.
+- One-off owner settings: repo secret `ANTHROPIC_API_KEY`, and Settings → Actions → General → "Allow GitHub Actions to create and approve pull requests" (without it the watcher opens an issue with a one-tap link instead).
