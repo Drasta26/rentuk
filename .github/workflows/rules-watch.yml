@@ -1,0 +1,37 @@
+# Daily check of the official sources behind rules.js and GOV.UK landlord announcements.
+# Nothing changed: does nothing. A rule changed: opens a pull request for the owner to approve.
+# Never pushes to main, so nothing goes live without the owner merging.
+name: Rules watch
+on:
+  schedule:
+    - cron: '17 6 * * *' # every day, about 6am UK time
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run (no pull request, issue or saved state)'
+        type: boolean
+        default: false
+permissions:
+  contents: write       # push the rules-update branch and the rules-watch-state branch (never main)
+  pull-requests: write
+  issues: write
+concurrency:
+  group: rules-watch
+  cancel-in-progress: false
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install the Claude SDK (only used when a page changed)
+        run: npm install --no-save --no-audit --no-fund @anthropic-ai/sdk
+      - name: Check official sources
+        run: node scripts/rules-watch.mjs
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          DRY_RUN: ${{ inputs.dry_run && '1' || '0' }}
