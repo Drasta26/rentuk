@@ -30,7 +30,8 @@ test('relay forwards a valid question with fixed model and secret key', async ()
   assert.equal(calls[0].opts.headers['x-api-key'], 'test-key-not-real');
   // Anything the caller adds (such as a summary) never reaches the system prompt.
   assert.ok(!calls[0].body.system.includes('Score 64'));
-  assert.deepEqual(Object.keys(JSON.parse(calls[0].opts.body)).sort(), ['fallbacks', 'max_tokens', 'messages', 'model', 'output_config', 'system']);
+  assert.deepEqual(Object.keys(JSON.parse(calls[0].opts.body)).sort(), ['cache_control', 'fallbacks', 'max_tokens', 'messages', 'model', 'output_config', 'system']);
+  assert.deepEqual(calls[0].body.cache_control, { type: 'ephemeral' });
   assert.ok(!(await res.text()).includes('test-key-not-real'));
 });
 

@@ -102,6 +102,9 @@ export default {
         max_tokens: MAX_OUTPUT_TOKENS,
         output_config: { effort: 'low' },
         fallbacks: 'default', // if the model declines a question, Anthropic re-runs it on its default fallback model (see README)
+        // Prompt caching: the fixed system prompt and the earlier turns of a chat are re-read from Anthropic's cache
+        // (about a twentieth of the normal input price) when the next question comes within 5 minutes. Answers are unchanged.
+        cache_control: { type: 'ephemeral' },
         system: SYSTEM,
         messages: input.messages
       })

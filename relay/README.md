@@ -13,6 +13,7 @@ Lets app users chat without their own Anthropic key. The owner's key is stored a
 - Takes nothing but the chat messages: the app cannot add to the system prompt.
 - Fails closed: if the `RATE_LIMITER` binding is missing, it answers 503 and calls nobody. Check the binding exists (with exactly that name) before deploying.
 - On an error from Anthropic it returns only a status (429 or 502), never Anthropic's error text.
+- Uses prompt caching (`cache_control: { type: 'ephemeral' }`): within a chat, follow-up questions re-read the system prompt and earlier turns from Anthropic's cache at about 5% of the input price. A one-question chat costs about 25% more on its input (the cache write), which is a fraction of a penny; output, not input, is most of the cost.
 - Sends `fallbacks: 'default'` (beta header `server-side-fallback-2026-07-01`): if the model declines a question, Anthropic re-runs the same request on its default fallback model, billed at that model's rates, so the visitor still gets an answer.
 
 The site check stops other websites, not scripts that fake the origin, so the spend limit below is the real cost control.
