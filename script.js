@@ -1319,8 +1319,8 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  // Public feedback address: an addy.io forwarding alias, so no personal email appears in the app or code.
-  const FEEDBACK_EMAIL = 'fumr8uw9@anonaddy.me';
+  // Public feedback address: forwarded by Cloudflare Email Routing, so no personal email appears in the app or code.
+  const FEEDBACK_EMAIL = 'contact@bimuti.com';
   // "Support privately": the owner's personal Ko-fi page (supporter chooses the amount).
   // Leave empty and the button stays hidden, so it never leads nowhere.
   const SUPPORT_URL = 'https://ko-fi.com/drasta_uk';
@@ -1542,16 +1542,16 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  // Plain-English privacy notice (updated 18 Dec 2026). Keep in step with PRIVACY.md.
+  // Plain-English privacy notice (updated 20 Dec 2026). Keep in step with PRIVACY.md.
   function privacySheet() {
     openSheet('Privacy notice', `
       <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it. Backups, reports and exports are made only when you choose, and you can protect a backup file with a password that never leaves your device. Backups list your documents but not the files themselves: use “Save all documents” for those. Reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
       <p class="story"><strong>No tracking.</strong> No accounts, cookies, adverts or trackers, and no analytics code in the app. The browser’s own storage is used only to make the app work. The app’s pages are delivered by GitHub and Cloudflare. Like any website host, they handle your internet (IP) address to send you the pages. Cloudflare counts visits on its own servers and shows us totals only, such as how many visits the site had. We cannot see who visited, and nothing you enter in the app is sent.</p>
       <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat.</p>
       <p class="story"><strong>If you support RentUK.</strong> Payments go through Ko-fi, which handles your card details; we never see them. Ko-fi shares the name and email you give it with us, and we use them only to say thank you and to reply.</p>
-      <p class="story"><strong>If you email us.</strong> Your message reaches us through a forwarding service (addy.io), which hides our address. We use your email address and message only to reply, and delete them if you ask.</p>
+      <p class="story"><strong>If you email us.</strong> Your message goes to contact@bimuti.com and is forwarded by Cloudflare Email Routing, so no personal inbox is shown. We use your email address and message only to reply, and delete them if you ask.</p>
       <p class="story"><strong>Questions or requests.</strong> Use “Email us” under Menu → Feedback.</p>
-      <p class="fine">Last updated 18 December 2026.</p>`);
+      <p class="fine">Last updated 20 December 2026.</p>`);
   }
 
   function taxInfoSheet() {
