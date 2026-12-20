@@ -1,6 +1,6 @@
 # RentUK privacy notice
 
-Last updated 18 December 2026. The same notice is in the app under Menu (☰) → Why RentUK? → Read our privacy notice.
+Last updated 20 December 2026. The same notice is in the app under Menu (☰) → Why RentUK? → Read our privacy notice.
 
 ## Your property data stays on your device
 Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in your browser on your device. Documents you add (PDFs and photos) are stored in your browser's file storage on the same device. We never receive any of it. Backup files, reports and exports are created only when you choose, and saved wherever you choose; backup files list your documents but do not contain the files, so use "Save all documents" (Menu → Your data) to keep copies of them too. You can protect a backup file with a password; the password never leaves your device, and we cannot reset it. Reports leave out tenant names and contact details unless you tick the box. "Delete all my data" removes everything from the device, including stored documents.
@@ -22,7 +22,7 @@ Your question, the earlier questions and answers in that chat, and which UK nati
 Payments go through Ko-fi, which handles your card details; we never see them. Ko-fi shares the name and email you give it with us, and we use them only to say thank you and to reply.
 
 ## If you email us
-Your message reaches us through a forwarding service (addy.io), which hides our address. We use your email address and message only to reply, and delete them if you ask.
+Your message goes to contact@bimuti.com and is forwarded by Cloudflare Email Routing, so no personal inbox is shown. We use your email address and message only to reply, and delete them if you ask.
 
 ## Questions or requests
 Use "Email us" in the app under Menu (☰) → Feedback.
