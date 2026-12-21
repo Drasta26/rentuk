@@ -259,10 +259,11 @@ test('backupDue: never backed up is due, Later pauses it for a week', () => {
   assert.equal(backupDue(now, true, 0, now - 7 * day), true);
 });
 
-test('backupDue: monthly after the last backup', () => {
+test('backupDue: weekly after the last backup', () => {
   const { backupDue } = require('../lib.js');
   const day = 86400000, now = 100 * day;
-  assert.equal(backupDue(now, true, now - 29 * day, 0), false);
+  assert.equal(backupDue(now, true, now - 6 * day, 0), false);
+  assert.equal(backupDue(now, true, now - 7 * day, 0), true);
   assert.equal(backupDue(now, true, now - 30 * day, 0), true);
 });
 

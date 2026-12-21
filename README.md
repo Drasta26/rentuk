@@ -57,6 +57,7 @@ Full notice: [PRIVACY.md](PRIVACY.md) (also in the app under Menu → Why RentUK
 - Optional Ask RentUK chat: if you use it, the questions you type pass through our small chat relay to Anthropic, the maker of Claude. You need no account or key. The relay never logs or stores them, and we never see them.
 - There is no account and no copy anywhere else. If you delete the app, clear your browser data or lose the device, your data is gone unless you saved a backup.
 - Use **Export** to save a backup file and **Import** to restore it or move to another browser.
+- On a computer with Chrome or Edge, **Back up automatically to a file** (Menu → Your data) rewrites a backup file you pick after each change, on your device only. Put it in an iCloud Drive, OneDrive, Dropbox or Google Drive folder for a cloud copy. Documents are not included. Phones get a weekly one-tap backup reminder instead.
 - **Delete all my data** (Menu → Your data, type DELETE to confirm) removes everything RentUK keeps on this device. It cannot be undone.
 - This repository contains no real personal data. Use made-up details when testing.
 
