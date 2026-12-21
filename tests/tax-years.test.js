@@ -41,3 +41,39 @@ test('accountant rows for a past year carry the SA105 box', () => {
   const rows = ledgerRows([{ id: 'p', name: 'Flat' }], [], [{ propertyId: 'p', date: '2024-05-01', amount: 80, category: 'fees', description: 'Agent' }], '2024-04-06', '2025-04-05');
   assert.deepEqual(rows[1], ['2024-05-01', 'Flat', 'Cost', 'fees', 'Agent', '-80.00', '27']);
 });
+
+const { mtdTotals, buildXlsx, crc32 } = require('../lib.js');
+
+test('mtdTotals gives year-to-date totals in HMRC quarterly categories and leaves out replacement items', () => {
+  const pays = [{ date: '2026-05-01', amount: 900 }, { date: '2026-04-05', amount: 999 }, { date: '2026-12-25', amount: 900 }];
+  const costs = [
+    { date: '2026-05-02', amount: 100, category: 'insurance' }, { date: '2026-05-03', amount: 20, category: 'rates' },
+    { date: '2026-06-01', amount: 80, category: 'repairs' }, { date: '2026-06-02', amount: 40, category: 'maintenance' },
+    { date: '2026-07-01', amount: 60, category: 'fees' }, { date: '2026-07-02', amount: 30, category: 'utilities' },
+    { date: '2026-08-01', amount: 15, category: 'other' }, { date: '2026-08-02', amount: 5, category: 'old-thing' },
+    { date: '2026-09-01', amount: 400, category: 'mortgage' }, { date: '2026-09-02', amount: 250, category: 'replacement' }];
+  const t = mtdTotals(costs, pays, 2026, '2026-12-21');
+  assert.equal(t.from, '2026-04-06');
+  assert.equal(t.to, '2026-12-21');
+  assert.deepEqual(t.rows, [
+    ['Total rent', 900],
+    ['Rent, rates, insurance and ground rents', 120],
+    ['Property repairs and maintenance', 120],
+    ['Legal, management and other professional fees', 60],
+    ['Costs of services provided, including wages', 30],
+    ['Other allowable property expenses', 20],
+    ['Residential property finance costs', 400]]);
+  assert.equal(t.replacement, 250);
+  assert.equal(mtdTotals(costs, pays, 2025, '2026-12-21').to, '2026-04-05');
+});
+
+test('buildXlsx writes a valid zip with real numbers and escaped text', () => {
+  assert.equal(crc32(new TextEncoder().encode('123456789')).toString(16), 'cbf43926');
+  const bytes = buildXlsx([{ name: 'MTD totals', rows: [['Category', 'Amount (GBP)'], ['A & <b>', 12.5]] }, { name: 'Notes', rows: [['x'], [], ['y', 3]] }]);
+  assert.deepEqual([...bytes.slice(0, 4)], [0x50, 0x4b, 0x03, 0x04]);
+  const text = new TextDecoder().decode(bytes);
+  assert.match(text, /<c r="B2"><v>12\.5<\/v><\/c>/);
+  assert.match(text, /A &amp; &lt;b&gt;/);
+  assert.match(text, /<sheet name="Notes" sheetId="2" r:id="rId2"\/>/);
+  assert.ok(!text.includes('<b>'));
+});

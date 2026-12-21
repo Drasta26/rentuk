@@ -419,6 +419,99 @@
     return [['Date', 'Property', 'Type', 'Category', 'Description', 'Amount (GBP)', 'SA105 box'], ...rows];
   }
 
+  // ---- Making Tax Digital: year-to-date totals for a quarterly update (one UK property business, all properties) ----
+  // Labels are HMRC's own category names from the MTD for Income Tax quarterly update direction (checked on GOV.UK
+  // 21 Dec 2026), so bridging software can match them. Updates are cumulative, so the totals run from 6 April to today
+  // (or the year end). Replacing domestic items (SA105 box 36) is not a quarterly category: it is left out and
+  // reported separately for the tax return.
+  const MTD_ROWS = [
+    ['Total rent', 20],
+    ['Rent, rates, insurance and ground rents', 24],
+    ['Property repairs and maintenance', 25],
+    ['Legal, management and other professional fees', 27],
+    ['Costs of services provided, including wages', 28],
+    ['Other allowable property expenses', 29],
+    ['Residential property finance costs', 44]
+  ];
+  function mtdTotals(expenses, payments, startYear, todayIso) {
+    const s = taxSummary([], [], [], startYear, todayIso);
+    const ty = s.taxYear, to = s.to;
+    const round = n => Math.round(n * 100) / 100;
+    const byBox = { 20: received(payments, ty.start, to) };
+    (expenses || []).filter(e => e && date(e.date) && e.date >= ty.start && e.date <= to)
+      .forEach(e => { const b = sa105Box(e.category || 'other'); byBox[b] = round((byBox[b] || 0) + (Number(e.amount) || 0)); });
+    return { taxYear: ty, from: ty.start, to, complete: to === ty.end,
+      rows: MTD_ROWS.map(([label, box]) => [label, byBox[box] || 0]), replacement: byBox[36] || 0 };
+  }
+
+  // ---- A small .xlsx file (Office Open XML), written on the device with no library. Text cells use shared
+  // strings and numbers are real numbers, which the common spreadsheet readers all accept. ----
+  const CRC_TABLE = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; }
+    return t;
+  })();
+  function crc32(bytes) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  // Uncompressed ("stored") zip. Fixed 1 Jan 2026 timestamps keep the output repeatable.
+  function zipStore(files) {
+    const enc = new TextEncoder();
+    const parts = [], central = [];
+    let offset = 0;
+    const u16 = n => [n & 0xFF, (n >>> 8) & 0xFF];
+    const u32 = n => [n & 0xFF, (n >>> 8) & 0xFF, (n >>> 16) & 0xFF, (n >>> 24) & 0xFF];
+    const DOS_TIME = 0, DOS_DATE = ((2026 - 1980) << 9) | (1 << 5) | 1;
+    files.forEach(([name, text]) => {
+      const nameB = enc.encode(name), data = enc.encode(text), crc = crc32(data);
+      const common = [...u16(20), ...u16(0x0800), ...u16(0), ...u16(DOS_TIME), ...u16(DOS_DATE), ...u32(crc), ...u32(data.length), ...u32(data.length), ...u16(nameB.length), ...u16(0)];
+      const local = Uint8Array.from([...u32(0x04034b50), ...common]);
+      parts.push(local, nameB, data);
+      central.push(Uint8Array.from([...u32(0x02014b50), ...u16(20), ...common, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset)]), nameB);
+      offset += local.length + nameB.length + data.length;
+    });
+    const cdSize = central.reduce((a, b) => a + b.length, 0);
+    const end = Uint8Array.from([...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cdSize), ...u32(offset), ...u16(0)]);
+    const all = [...parts, ...central, end];
+    const out = new Uint8Array(all.reduce((a, b) => a + b.length, 0));
+    let at = 0; all.forEach(b => { out.set(b, at); at += b.length; });
+    return out;
+  }
+  const xmlEsc = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+  // sheets: [{ name, rows: [[text or number, ...], ...] }]
+  function buildXlsx(sheets) {
+    const strings = [], index = new Map();
+    const sid = t => { if (!index.has(t)) { index.set(t, strings.length); strings.push(t); } return index.get(t); };
+    const col = i => String.fromCharCode(65 + i);
+    const sheetXml = rows => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+      rows.map((r, ri) => `<row r="${ri + 1}">` + r.map((v, ci) => {
+        const ref = col(ci) + (ri + 1);
+        if (typeof v === 'number' && Number.isFinite(v)) return `<c r="${ref}"><v>${v}</v></c>`;
+        if (v === null || v === undefined || v === '') return '';
+        return `<c r="${ref}" t="s"><v>${sid(String(v))}</v></c>`;
+      }).join('') + '</row>').join('') + '</sheetData></worksheet>';
+    const sheetFiles = sheets.map((sh, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sh.rows)]);
+    const NS = 'http://schemas.openxmlformats.org';
+    return zipStore([
+      ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>` +
+        sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('') +
+        '<Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/></Types>'],
+      ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+      ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets>` +
+        sheets.map((sh, i) => `<sheet name="${xmlEsc(sh.name.slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('') + '</sheets></workbook>'],
+      ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="${NS}/package/2006/relationships">` +
+        sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('') +
+        `<Relationship Id="rId${sheets.length + 1}" Type="${NS}/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/></Relationships>`],
+      ...sheetFiles,
+      // Written last, once every sheet has added its strings.
+      ['xl/sharedStrings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<sst xmlns="${NS}/spreadsheetml/2006/main" count="${strings.length}" uniqueCount="${strings.length}">` +
+        strings.map(t => `<si><t xml:space="preserve">${xmlEsc(t)}</t></si>`).join('') + '</sst>']
+    ]);
+  }
+
   // Monthly repeat for a rent due day: days 29 and 30 fall back to the month's last day when it is shorter.
   function monthlyRule(day) {
     return day >= 31 ? 'FREQ=MONTHLY;BYMONTHDAY=-1' : day === 30 ? 'FREQ=MONTHLY;BYMONTHDAY=28,29,30;BYSETPOS=-1'
@@ -683,7 +776,7 @@
 
   const RentUKLib = { isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
-    taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
+    taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, mtdTotals, buildXlsx, crc32, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = RentUKLib;
   else root.RentUKLib = RentUKLib;
