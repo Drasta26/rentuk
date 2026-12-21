@@ -14,9 +14,9 @@ test('ledgerRows lists rent in and costs out for the date range, oldest first', 
     [{ propertyId: 'p', date: '2026-04-20', amount: 120.5, category: 'repairs', description: 'Tap' }],
     '2026-04-06', '2027-04-05');
   assert.deepEqual(rows, [
-    ['Date', 'Property', 'Type', 'Category', 'Description', 'Amount (GBP)'],
-    ['2026-04-20', 'Flat 1', 'Cost', 'repairs', 'Tap', '-120.50'],
-    ['2026-05-01', 'Flat 1', 'Rent received', 'Rent', 'Rent payment', '900.00']]);
+    ['Date', 'Property', 'Type', 'Category', 'Description', 'Amount (GBP)', 'SA105 box'],
+    ['2026-04-20', 'Flat 1', 'Cost', 'repairs', 'Tap', '-120.50', '25'],
+    ['2026-05-01', 'Flat 1', 'Rent received', 'Rent', 'Rent payment', '900.00', '20']]);
 });
 
 test('calendar events can repeat monthly for rent and set their own alert', () => {

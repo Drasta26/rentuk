@@ -157,6 +157,54 @@ await step('Tax is free for everyone: the tax summary opens with no unlock', asy
   await t.ctx.close();
 });
 
+await step('a cost from last tax year can be summarised for that year, by SA105 box', async () => {
+  const t = await open('index.html?setup');
+  await t.page.fill('#wz-name', 'Past house');
+  for (let i = 0; i < 4; i++) { await t.page.click('.wizard-next'); await t.page.waitForTimeout(200); }
+  await t.page.waitForTimeout(800);
+  await tab(t.page, 'Money');
+  await t.page.click('[data-money="expenses"]');
+  await t.page.click('[data-action="add-expense"]');
+  await t.page.fill('#x-desc', 'Letting agent');
+  await t.page.fill('#x-amount', '120');
+  await t.page.fill('#x-date', '2025-09-01');
+  await t.page.click('[data-cat="fees"]');
+  await t.page.click('#x-save');
+  await t.page.waitForTimeout(300);
+  await t.page.click('[data-money="tax"]');
+  await t.page.click('[data-action="tax-summary"]');
+  assert.equal(await t.page.locator('[data-year]').count(), 2, 'this year and last year offered');
+  await t.page.click('[data-year="2025"]');
+  const doc = await t.page.locator('.pv-doc').innerText();
+  assert.match(doc, /tax year 2025\/26/);
+  assert.match(doc, /Box 27: Legal, management and other professional fees\s+£120\.00/);
+  assert.doesNotMatch(doc, /Full-year estimate/);
+  assert.deepEqual(t.problems, []);
+  assert.deepEqual(t.outside, []);
+  await t.ctx.close();
+});
+
+await step('demo: Making Tax Digital steps open from the Tax view', async () => {
+  const t = await open('index.html?demo');
+  await tab(t.page, 'Money');
+  await t.page.click('[data-money="tax"]');
+  await t.page.click('[data-action="mtd-steps"]');
+  const sheet = await t.page.locator('#sheet').innerText();
+  assert.match(sheet, /can’t send anything to HMRC/);
+  assert.match(sheet, /7 August, 7 November, 7 February and 7 May/);
+  assert.equal(await t.page.locator('#sheet a[href^="https://www.gov.uk/guidance/"]').count(), 3);
+  const [download] = await Promise.all([t.page.waitForEvent('download'), t.page.click('#mtd-save')]);
+  assert.match(download.suggestedFilename(), /^rentuk-mtd-totals-2026-27-to-2026-12-18\.xlsx$/);
+  const { readFile } = await import('node:fs/promises');
+  const bytes = await readFile(await download.path());
+  assert.equal(bytes.subarray(0, 2).toString(), 'PK');
+  assert.match(bytes.toString('utf8'), /Residential property finance costs/);
+  assert.match(await t.page.locator('#dialog, .dialog, [role="dialog"]').last().innerText(), /MTD totals ready/);
+  assert.deepEqual(t.problems, []);
+  assert.deepEqual(t.outside, []);
+  await t.ctx.close();
+});
+
 await step('chat sends only the question and the nation', async () => {
   const t = await open('index.html?demo');
   await tab(t.page, 'Ask');

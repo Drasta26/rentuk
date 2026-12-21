@@ -467,7 +467,7 @@ document.addEventListener('DOMContentLoaded', function() {
           ${est.finance ? `<p class="fine">Mortgage interest ${money(est.finance)} is not taken off the rent. ${est.credit ? `It gives a 20% tax credit of about ${money(est.credit)}, already taken off the tax above.` : 'Using the £1,000 allowance instead gives less tax here, and the allowance can’t be combined with the mortgage interest credit.'}</p>` : ''}
           ${FAB_COST}<div class="note tone-${est.mtd.due ? 'warn' : 'ok'}">${est.mtd.due
             ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}. Rent is over ${money(est.mtd.over)}.`
-            : 'Making Tax Digital is not triggered by your rent alone.'}</div>
+            : 'Making Tax Digital is not triggered by your rent alone.'} <button class="link-btn inline" data-action="mtd-steps">How to do it yourself</button></div>
           <div class="btn-row">
             <button class="link-btn" data-action="tax-info">${ICON.info}How this is worked out</button>
             <button class="link-btn" data-action="tax-summary">${ICON.report}Tax summary</button>
@@ -831,7 +831,13 @@ document.addEventListener('DOMContentLoaded', function() {
     </button>`;
 
   const FAB_COST = `<button class="fab" data-action="add-expense" aria-label="Add a cost">${ICON.plus}</button>`;
-  const CATEGORY = { maintenance: ['wrench', 'Maintenance'], repairs: ['hammer', 'Repairs'], insurance: ['checks', 'Insurance'], utilities: ['bolt', 'Utilities'], mortgage: ['house', 'Mortgage interest'], other: ['sparkle', 'Other'] };
+  // Each category falls in one HMRC SA105 box (RentUKLib.sa105Box). Keys are saved with each cost: never rename one.
+  const CATEGORY = {
+    repairs: ['hammer', 'Repairs'], maintenance: ['wrench', 'Maintenance'], insurance: ['checks', 'Insurance'],
+    rates: ['pound', 'Council tax & rates'], utilities: ['bolt', 'Utilities & services'],
+    fees: ['doc', 'Agent & legal fees'], replacement: ['clipboard', 'Replacing furnishings'],
+    mortgage: ['house', 'Mortgage interest'], other: ['sparkle', 'Other']
+  };
   const money2 = n => (Number(n) < 0 ? '−' : '') + '£' + Math.abs(Number(n || 0)).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   function onAppClick(e) {
@@ -867,9 +873,10 @@ document.addEventListener('DOMContentLoaded', function() {
       resources: resourcesSheet,
       ask: () => openChat(p),
       'tax-info': taxInfoSheet,
-      'tax-summary': () => showPrintView(`RentUK tax summary ${RentUKLib.taxYear(RentUKLib.taxYearStart(todayIso())).label.replace('/', '-')}`, taxSummaryBody()),
+      'mtd-steps': mtdSheet,
+      'tax-summary': () => pickTaxYear('Tax summary', y => showPrintView(`RentUK tax summary ${RentUKLib.taxYear(y).label.replace('/', '-')}`, taxSummaryBody(y))),
       upcoming: upcomingSheet,
-      'export-csv': exportLedgerCsv,
+      'export-csv': () => pickTaxYear('Export for accountant', exportLedgerCsv),
       'check-info': () => checkInfoSheet(t.dataset.key),
       'add-expense': () => expenseSheet(p),
       'home-list': () => { homeList = true; delete pageAt.attn; render(true); },
@@ -1326,16 +1333,38 @@ document.addEventListener('DOMContentLoaded', function() {
   const SUPPORT_URL = 'https://ko-fi.com/drasta_uk';
 
   // Tax-year summary page: recorded figures only, no personal details.
-  function taxSummaryBody() {
+  // Which tax year? Only asks when an earlier year has recorded rent or costs; otherwise uses this one.
+  function pickTaxYear(title, onPick) {
     const today = todayIso();
-    const sum = RentUKLib.taxSummary(properties, expenses, payments, RentUKLib.taxYearStart(today), today);
-    const est = RentUKLib.rentalEstimate(properties, expenses, RentUKLib.taxYearStart(today));
+    const years = RentUKLib.taxYearsWithData(payments, expenses, today);
+    if (years.length < 2) return onPick(years[0]);
+    const now = RentUKLib.taxYearStart(today);
+    openSheet(title, `
+      <p class="story">Which tax year? Each runs 6 April to 5 April.</p>
+      <div class="pick-list">${years.map(y => `
+        <button class="pick" data-year="${y}">${chip('report', 'indigo', 'ichip-sm')}<strong>${esc(RentUKLib.taxYear(y).label)}</strong><small>${y === now ? 'This tax year, so far' : y === now - 1 ? 'Last tax year' : ''}</small></button>`).join('')}
+      </div>`, s => {
+      s.querySelectorAll('[data-year]').forEach(b => b.onclick = () => { closeSheet(); onPick(Number(b.dataset.year)); });
+    });
+  }
+
+  function taxSummaryBody(startYear) {
+    const today = todayIso();
+    const sum = RentUKLib.taxSummary(properties, expenses, payments, startYear, today);
+    // The estimate projects rent from today's tenancies, so it is shown for the current tax year only.
+    const est = startYear === RentUKLib.taxYearStart(today) ? RentUKLib.rentalEstimate(properties, expenses, startYear) : null;
     const catName = k => Object.hasOwn(CATEGORY, k) ? CATEGORY[k][1] : 'Other';
     const n = v => `<td class="n">${money2(v)}</td>`;
+    const boxes = Object.keys(sum.byBox).map(Number).sort((a, b) => a - b);
     return `
       <h1>Rental income summary · tax year ${esc(sum.taxYear.label)}</h1>
       <p class="meta">${esc(ukDate(sum.taxYear.start))} to ${esc(ukDate(sum.to))} · made ${esc(ukDate(today))} · ${properties.length} ${properties.length === 1 ? 'property' : 'properties'}</p>
-      <h2>Totals recorded so far</h2>
+      <h2>For your tax return: UK property pages (SA105)</h2>
+      <table>
+        ${boxes.map(b => `<tr${b === 44 ? ' class="sub"' : ''}><th>Box ${b}: ${esc(RentUKLib.SA105_BOXES[b])}</th>${n(sum.byBox[b])}</tr>`).join('')}
+      </table>
+      <p class="meta">All properties together${sum.complete ? '' : ', recorded so far'}. Box 20 is rent you recorded as received. Costs are grouped by their category: utilities and services you pay for tenants in box 28, mortgage interest in box 44 (it gives a tax credit, not a deduction). Box numbers checked against HMRC’s SA105 form and notes on ${esc(RentUKLib.SA105_VERIFIED)}. If you claim the £1,000 property allowance (box 20.1) you leave boxes 24 to 29 and 36 empty. Our grouping, not HMRC’s: check with HMRC or an accountant.</p>
+      <h2>Totals recorded${sum.complete ? '' : ' so far'}</h2>
       <table><tr><th>Rent received</th>${n(sum.rent)}</tr><tr><th>Costs</th>${n(sum.costs)}</tr><tr class="tot"><th>Rent less costs</th>${n(sum.net)}</tr></table>
       <p class="meta">${sum.allowanceBetter ? 'Your costs are below the £1,000 property allowance, so claiming the allowance instead of costs may leave you better off.' : 'Your costs are above the £1,000 property allowance.'}</p>
       ${sum.rows.map(r => `
@@ -1348,7 +1377,7 @@ document.addEventListener('DOMContentLoaded', function() {
             <tr class="tot"><th>Rent less costs</th>${n(r.net)}</tr>
           </table>
         </section>`).join('')}
-      <h2>Full-year estimate</h2>
+      ${est ? `<h2>Full-year estimate</h2>
       <table>
         <tr><th>Rent expected for the full year</th>${n(est.income)}</tr>
         <tr><th>${est.useAllowance ? 'Property allowance' : 'Costs recorded (not mortgage interest)'}</th>${n(est.useAllowance ? Math.min(1000, est.income) : est.costs)}</tr>
@@ -1356,8 +1385,8 @@ document.addEventListener('DOMContentLoaded', function() {
         ${est.credit ? `<tr class="sub"><td>Mortgage interest credit (20% of ${money2(est.finance)}, simplified)</td>${n(est.credit)}</tr>` : ''}
         <tr class="sub"><td>Tax on that at 20% / 40% / 45%${est.credit ? ', after the credit' : ''}</td><td class="n">${money(est.taxAt.basic)} / ${money(est.taxAt.higher)} / ${money(est.taxAt.additional)}</td></tr>
       </table>
-      <p class="meta">${est.mtd.due ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}: rent is over ${money(est.mtd.over)}.` : 'Making Tax Digital is not triggered by this rent alone.'}</p>
-      <p class="note">Made with RentUK from the payments and costs recorded in the app; these are not audited accounts. Mortgage interest is listed but not counted in costs: it gives a 20% tax credit instead. The estimate leaves out other income, joint ownership, the personal allowance and HMRC’s other limits on that credit. A guide, not tax advice: check with HMRC or an accountant.</p>`;
+      <p class="meta">${est.mtd.due ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}: rent is over ${money(est.mtd.over)}.` : 'Making Tax Digital is not triggered by this rent alone.'}</p>` : ''}
+      <p class="note">Made with RentUK from the payments and costs recorded in the app; these are not audited accounts. Mortgage interest is listed but not counted in costs: it gives a 20% tax credit instead.${est ? ' The estimate leaves out other income, joint ownership, the personal allowance and HMRC’s other limits on that credit.' : ''} A guide, not tax advice: check with HMRC or an accountant.</p>`;
   }
 
   // Ways to support RentUK: fund it, share it, follow along. Never nagging, never guilt.
@@ -1567,6 +1596,56 @@ document.addEventListener('DOMContentLoaded', function() {
       <p class="story">Mortgage interest (add it as a cost with the Mortgage interest category) is not taken off the rent. It gives a tax credit of 20% of the interest instead, worked out here on the lower of the interest and your profit. The credit can’t be combined with the £1,000 allowance.</p>
       <p class="story">Rent counts until a tenancy is ended in RentUK; a fixed-term end date doesn’t stop it, because tenancies carry on until they end.</p>
       <p class="story">It leaves out other income, joint ownership, your personal allowance and the other limits HMRC puts on the mortgage interest credit. It’s a rough guide, not tax advice. Check with HMRC or an accountant.</p>`);
+  }
+
+  // Making Tax Digital for Income Tax: RentUK can't send anything to HMRC, but its export can feed software that can.
+  // Checked against GOV.UK on 21 Dec 2026 (thresholds, quarterly deadlines, CSV import as a digital link,
+  // no copy-paste or retyping, HMRC provides no software). Re-check before each April.
+  function mtdSheet() {
+    const gov = (path, text) => `<a href="https://www.gov.uk/guidance/${path}" target="_blank" rel="noopener noreferrer">${text} ↗</a>`;
+    openSheet('Making Tax Digital yourself', `
+      <p class="story">RentUK can’t send anything to HMRC. You can still do it yourself with RentUK’s export and HMRC-recognised software.</p>
+      <ol class="restore-guide">
+        <li><span class="pwa-step-icon">${ICON.checks}</span><span><b>Check if you need it.</b> It applies if your rent plus any self-employment income, before costs, was over £50,000 in 2024/25 (use it from April 2026), £30,000 in 2025/26 (from April 2027) or £20,000 in 2026/27 (from April 2028). Jointly owned: count your share.<small>${gov('find-out-if-and-when-you-need-to-use-making-tax-digital-for-income-tax', 'Check on GOV.UK')}</small></span></li>
+        <li><span class="pwa-step-icon">${ICON.down}</span><span><b>Pick software that can import a spreadsheet.</b> HMRC doesn’t provide any. Some products are free with limits; HMRC recommends none.<small>${gov('find-software-that-works-with-making-tax-digital-for-income-tax', 'HMRC’s software finder')}</small></span></li>
+        <li><span class="pwa-step-icon">${ICON.user}</span><span><b>Sign up on GOV.UK</b> and connect that software to your HMRC account.<small>${gov('sign-up-for-making-tax-digital-for-income-tax', 'Sign up')}</small></span></li>
+        <li><span class="pwa-step-icon">${ICON.dates}</span><span><b>Each quarter, save and upload your totals.</b> Tap Save MTD totals below, upload the file to your software and send the update by 7 August, 7 November, 7 February and 7 May. Then file your tax return there by 31 January.<small>Upload the file; don’t retype or copy and paste the figures. HMRC doesn’t allow that.</small></span></li>
+      </ol>
+      <button class="btn" id="mtd-save">${ICON.down}Save MTD totals (Excel file)</button>
+      <p class="fine">Totals from 6 April to today in HMRC’s own category names, one row each, for all your properties. Replacing furnishings is left out: it goes on your tax return, not in quarterly updates. Not yet tested with any of those products, so check the figures your software shows before you send.</p>
+      <p class="fine">Checked against GOV.UK on 21 December 2026. A guide, not tax advice: check with HMRC or an accountant.</p>
+      <button class="btn btn-ghost" id="mtd-ok">Got it</button>`, s => {
+      s.querySelector('#mtd-ok').onclick = closeSheet;
+      s.querySelector('#mtd-save').onclick = () => { closeSheet(); pickTaxYear('MTD totals', exportMtdTotals); };
+    });
+  }
+
+  // MTD totals as a small Excel file: sheet 1 holds only category and amount rows (easy for bridging software to map),
+  // sheet 2 the notes. Made on the device; nothing is sent anywhere.
+  function exportMtdTotals(startYear) {
+    const t = RentUKLib.mtdTotals(expenses, payments, startYear, todayIso());
+    const notes = [
+      ['RentUK: Making Tax Digital totals for UK property (all properties together)'],
+      ['Tax year', t.taxYear.label],
+      ['From', ukDate(t.from)],
+      ['To', ukDate(t.to)],
+      ['Made on', ukDate(todayIso())],
+      [],
+      ['Totals run from the start of the tax year, as HMRC quarterly updates do. Rent is what you recorded as received.'],
+      ['Category names are HMRC’s, checked on GOV.UK on 21 December 2026. Check the mapping your software shows before you send.'],
+      ['Replacing furnishings (not in quarterly updates; claim it on your tax return)', t.replacement],
+      ['All expenses except residential finance costs, as one figure (only for software that asks for a single expenses total)', t.rows.slice(1, -1).reduce((a, r) => Math.round((a + r[1]) * 100) / 100, 0)],
+      ['Jointly owned property: these are the full amounts you recorded. Send only your share.'],
+      ['A guide, not tax advice. Check with HMRC or an accountant.']
+    ];
+    const bytes = RentUKLib.buildXlsx([{ name: 'MTD totals', rows: [['Category', 'Amount (GBP)'], ...t.rows] }, { name: 'Notes', rows: notes }]);
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `rentuk-mtd-totals-${t.taxYear.label.replace('/', '-')}-to-${t.to}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showCustomAlert(`Saved totals for ${ukDate(t.from)} to ${ukDate(t.to)}. Upload the file to your Making Tax Digital software and check its figures before you send.${t.replacement ? ` Replacing furnishings (${money2(t.replacement)}) is left out: claim it on your tax return.` : ''}`, 'MTD totals ready');
   }
 
   function checkInfoSheet(key) {
@@ -1943,18 +2022,18 @@ document.addEventListener('DOMContentLoaded', function() {
 
   const money = n => (Number(n) < 0 ? '−' : '') + '£' + Math.abs(Math.round(Number(n) || 0)).toLocaleString('en-GB');
 
-  // ---- Accountant export: every rent payment and cost in the current tax year, all properties ----
-  function exportLedgerCsv() {
-    const ty = RentUKLib.taxYear(RentUKLib.taxYearStart(todayIso()));
+  // ---- Accountant export: every rent payment and cost in the chosen tax year, all properties ----
+  function exportLedgerCsv(startYear) {
+    const ty = RentUKLib.taxYear(startYear);
     const rows = RentUKLib.ledgerRows(properties, payments, expenses, ty.start, ty.end);
-    if (rows.length < 2) { showCustomAlert('Nothing to export yet. Record rent payments or add costs for this tax year first.', 'Nothing yet'); return; }
+    if (rows.length < 2) { showCustomAlert(`Nothing recorded for tax year ${ty.label}. Record rent payments or add costs first.`, 'Nothing yet'); return; }
     const blob = new Blob([RentUKLib.buildCsv(rows)], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url; a.download = `rentuk-${ty.label.replace('/', '-')}-income-and-costs.csv`;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    showCustomAlert(`Saved ${rows.length - 1} lines for tax year ${ty.label} (rent you recorded as received, and costs). Open it in Excel, Numbers or Google Sheets, or send it to your accountant.`, 'Export ready');
+    showCustomAlert(`Saved ${rows.length - 1} lines for tax year ${ty.label} (rent you recorded as received, and costs, each with its SA105 tax return box). Open it in Excel, Numbers or Google Sheets, or send it to your accountant.`, 'Export ready');
   }
 
   // ---- Calendar export ----
