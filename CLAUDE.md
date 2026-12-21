@@ -177,6 +177,11 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Menu → Helpful resources lists the four RentUK checklists first. `404.html` (noindex) links to the app and guides. Update `sitemap.xml` lastmod when pages change.
 - After merge: submit or re-submit the sitemap in Google Search Console (the site is verified by the `google…html` file) and, optionally, Bing Webmaster Tools.
 
+## Ko-fi at grateful moments (21 Dec 2026, version 2026-12-21.5; owner: "go" on the launch plan)
+- After a report, move-in pack or tax summary opens, a small thank-you card under the document offers "Support RentUK" (Ko-fi) and "Tell me one thing" (prefilled email). Screen only, hidden when printing; never in demo; at most once a week (`thanksDue`, key `rentukThanksAt`, cleared by Delete all). Never a pop-up, never on first visit.
+- Menu → Feedback: "Email us" now opens a prefilled email asking "What nearly stopped you using RentUK, or what would you add?". Label unchanged, so the relay prompt and privacy notices still match.
+- Guide pages: one quiet Ko-fi line in the call-to-action box.
+
 ## Plain "no account, no copy" warning (21 Dec 2026, version 2026-12-21.2; owner asked for it spelled out)
 - Setup step 1, the backup reminder bar, Menu → Your data, the in-app privacy notice, `PRIVACY.md` and `README.md` now say plainly: there is no account and no copy anywhere else, so deleting the app, clearing browser data or losing the device loses the data unless a backup was saved.
 - Automatic backup or sync is not built; options were put to the owner for a choice first.
