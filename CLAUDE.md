@@ -165,3 +165,7 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Tax summary and Export for accountant ask which tax year when an earlier year has recorded rent or costs (`taxYearsWithData`, up to 7 years); otherwise they use the current year as before. Past-year summaries leave out the full-year estimate (it projects from today's tenancies).
 - Cost categories map to HMRC SA105 boxes (`sa105Box` in `lib.js`), checked against the 2025-26 SA105 form and notes on GOV.UK on 21 Dec 2026 (`SA105_VERIFIED`). New categories: `rates` (24), `fees` (27), `replacement` (36). Existing keys are unchanged, so saved costs keep working; unknown keys go to box 29. Utilities in box 28 is our reading (services for tenants, PIM2076), not stated in HMRC's notes. Re-check the boxes each April when HMRC publishes the new form.
 - The CSV has a new last column "SA105 box" (rent = 20). The tax summary opens with a per-box table for all properties.
+
+## Plain "no account, no copy" warning (21 Dec 2026, version 2026-12-21.2; owner asked for it spelled out)
+- Setup step 1, the backup reminder bar, Menu → Your data, the in-app privacy notice, `PRIVACY.md` and `README.md` now say plainly: there is no account and no copy anywhere else, so deleting the app, clearing browser data or losing the device loses the data unless a backup was saved.
+- Automatic backup or sync is not built; options were put to the owner for a choice first.
