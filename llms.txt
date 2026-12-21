@@ -16,4 +16,4 @@
 ## About
 - Made by [Bimuti](https://bimuti.com/). Open source (MIT): https://github.com/Drasta26/rentuk
 - Privacy: https://github.com/Drasta26/rentuk/blob/main/PRIVACY.md
-- Contact: contact@bimuti.com
+- Contact: drasta@bimuti.com

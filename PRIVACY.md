@@ -22,7 +22,7 @@ Your question, the earlier questions and answers in that chat, and which UK nati
 Payments go through Ko-fi, which handles your card details; we never see them. Ko-fi shares the name and email you give it with us, and we use them only to say thank you and to reply.
 
 ## If you email us
-Your message goes to contact@bimuti.com and is forwarded by Cloudflare Email Routing, so no personal inbox is shown. We use your email address and message only to reply, and delete them if you ask.
+Your message goes to drasta@bimuti.com and is forwarded by Cloudflare Email Routing, so no personal inbox is shown. We use your email address and message only to reply, and delete them if you ask.
 
 ## Questions or requests
 Use "Email us" in the app under Menu (☰) → Feedback.
