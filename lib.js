@@ -174,6 +174,38 @@
     };
   }
 
+  // HMRC Self Assessment UK property pages (SA105). Box numbers and what goes in each were checked against the
+  // 2025-26 form and notes on GOV.UK on 21 Dec 2026. Our grouping of the app's cost categories, not HMRC's:
+  // utilities paid for tenants go in box 28 (cost of services, PIM2076), unknown categories in box 29 (other).
+  const SA105_VERIFIED = '21 December 2026';
+  const SA105_BOXES = {
+    20: 'Total rents and other income from property',
+    24: 'Rent, rates, insurance and ground rents',
+    25: 'Property repairs and maintenance',
+    27: 'Legal, management and other professional fees',
+    28: 'Costs of services provided, including wages',
+    29: 'Other allowable property expenses',
+    36: 'Costs of replacing domestic items',
+    44: 'Residential property finance costs'
+  };
+  const SA105_BY_CATEGORY = {
+    insurance: 24, rates: 24, repairs: 25, maintenance: 25, fees: 27,
+    utilities: 28, other: 29, replacement: 36, mortgage: 44
+  };
+  function sa105Box(category) {
+    return Object.hasOwn(SA105_BY_CATEGORY, String(category)) ? SA105_BY_CATEGORY[category] : 29;
+  }
+
+  // Tax years (start years, newest first) that have a recorded payment or cost, always including the current one.
+  function taxYearsWithData(payments, expenses, todayIso, max = 7) {
+    const now = taxYearStart(todayIso);
+    const years = new Set([now]);
+    [...(payments || []), ...(expenses || [])].forEach(x => {
+      if (x && date(x.date) && x.date <= todayIso) years.add(taxYearStart(x.date));
+    });
+    return [...years].sort((a, b) => b - a).slice(0, max);
+  }
+
   // Tax-year summary from what was actually recorded: rent received and costs by category, per property.
   // Figures for a tax return or an accountant; the tax itself is not worked out here (see rentalEstimate).
   function taxSummary(properties, expenses, payments, startYear, todayIso) {
@@ -191,7 +223,11 @@
     });
     const rent = round(rows.reduce((a, r) => a + r.rent, 0)), costs = round(rows.reduce((a, r) => a + r.costs, 0));
     const finance = round(rows.reduce((a, r) => a + r.finance, 0));
-    return { taxYear: ty, to, rows, rent, costs, finance, net: round(rent - costs), allowanceBetter: Math.min(PROPERTY_ALLOWANCE, rent) > costs };
+    // All properties together, by SA105 box (box 20 is rent received as recorded).
+    const byBox = { 20: rent };
+    rows.forEach(r => Object.entries(r.byCategory).forEach(([k, v]) => { const b = sa105Box(k); byBox[b] = round((byBox[b] || 0) + v); }));
+    return { taxYear: ty, to, complete: to === ty.end, rows, rent, costs, finance, net: round(rent - costs), byBox,
+      allowanceBetter: Math.min(PROPERTY_ALLOWANCE, rent) > costs };
   }
 
   // ---- Rent tracking: what was due, what was actually received, and any arrears ----
@@ -377,10 +413,10 @@
     const name = id => { const p = (properties || []).find(x => x.id === id); return p ? p.name : 'Unknown property'; };
     const inRange = d => date(d) && d >= fromIso && d <= toIso;
     const rows = [
-      ...(payments || []).filter(x => inRange(x.date)).map(x => [x.date, name(x.propertyId), 'Rent received', 'Rent', x.note || 'Rent payment', (Number(x.amount) || 0).toFixed(2)]),
-      ...(expenses || []).filter(e => inRange(e.date)).map(e => [e.date, name(e.propertyId), 'Cost', e.category || 'other', e.description || '', (-(Number(e.amount) || 0)).toFixed(2)])
+      ...(payments || []).filter(x => inRange(x.date)).map(x => [x.date, name(x.propertyId), 'Rent received', 'Rent', x.note || 'Rent payment', (Number(x.amount) || 0).toFixed(2), '20']),
+      ...(expenses || []).filter(e => inRange(e.date)).map(e => [e.date, name(e.propertyId), 'Cost', e.category || 'other', e.description || '', (-(Number(e.amount) || 0)).toFixed(2), String(sa105Box(e.category || 'other'))])
     ].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
-    return [['Date', 'Property', 'Type', 'Category', 'Description', 'Amount (GBP)'], ...rows];
+    return [['Date', 'Property', 'Type', 'Category', 'Description', 'Amount (GBP)', 'SA105 box'], ...rows];
   }
 
   // Monthly repeat for a rent due day: days 29 and 30 fall back to the month's last day when it is shorter.
@@ -647,7 +683,7 @@
 
   const RentUKLib = { isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
-    taxYearStart, taxYear, rentalEstimate, taxSummary, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
+    taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 
   if (typeof module !== 'undefined' && module.exports) module.exports = RentUKLib;
   else root.RentUKLib = RentUKLib;

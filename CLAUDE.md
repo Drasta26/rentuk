@@ -160,3 +160,8 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - iPhone/iPad in a browser tab: setup step 1 suggests adding to the home screen first, because Safari's data does not move into the home-screen app.
 - Tax: "Mortgage interest" cost category, kept out of costs and given a simplified 20% credit (never combined with the £1,000 allowance); the rent projection runs until a tenancy is ended, not to a fixed-term end date (matches `rentLedger`).
 - The app refuses to run inside another site's frame. Move-in pack footer names rentuk.bimuti.com. Dead code removed (`isPreview`, the no-relay chat branch, `showInstallBar`).
+
+## Past tax years and HMRC boxes (21 Dec 2026, version 2026-12-21.1)
+- Tax summary and Export for accountant ask which tax year when an earlier year has recorded rent or costs (`taxYearsWithData`, up to 7 years); otherwise they use the current year as before. Past-year summaries leave out the full-year estimate (it projects from today's tenancies).
+- Cost categories map to HMRC SA105 boxes (`sa105Box` in `lib.js`), checked against the 2025-26 SA105 form and notes on GOV.UK on 21 Dec 2026 (`SA105_VERIFIED`). New categories: `rates` (24), `fees` (27), `replacement` (36). Existing keys are unchanged, so saved costs keep working; unknown keys go to box 29. Utilities in box 28 is our reading (services for tenants, PIM2076), not stated in HMRC's notes. Re-check the boxes each April when HMRC publishes the new form.
+- The CSV has a new last column "SA105 box" (rent = 20). The tax summary opens with a per-box table for all properties.
