@@ -1603,10 +1603,43 @@ document.addEventListener('DOMContentLoaded', function() {
         <li><span class="pwa-step-icon">${ICON.checks}</span><span><b>Check if you need it.</b> It applies if your rent plus any self-employment income, before costs, was over £50,000 in 2024/25 (use it from April 2026), £30,000 in 2025/26 (from April 2027) or £20,000 in 2026/27 (from April 2028). Jointly owned: count your share.<small>${gov('find-out-if-and-when-you-need-to-use-making-tax-digital-for-income-tax', 'Check on GOV.UK')}</small></span></li>
         <li><span class="pwa-step-icon">${ICON.down}</span><span><b>Pick software that can import a spreadsheet.</b> HMRC doesn’t provide any. Some products are free with limits; HMRC recommends none.<small>${gov('find-software-that-works-with-making-tax-digital-for-income-tax', 'HMRC’s software finder')}</small></span></li>
         <li><span class="pwa-step-icon">${ICON.user}</span><span><b>Sign up on GOV.UK</b> and connect that software to your HMRC account.<small>${gov('sign-up-for-making-tax-digital-for-income-tax', 'Sign up')}</small></span></li>
-        <li><span class="pwa-step-icon">${ICON.dates}</span><span><b>Each quarter, export and import.</b> Tap Export for accountant, import the file into your software and send the update by 7 August, 7 November, 7 February and 7 May. Then file your tax return there by 31 January.<small>Import the file; don’t retype or copy and paste the figures. HMRC doesn’t allow that.</small></span></li>
+        <li><span class="pwa-step-icon">${ICON.dates}</span><span><b>Each quarter, save and upload your totals.</b> Tap Save MTD totals below, upload the file to your software and send the update by 7 August, 7 November, 7 February and 7 May. Then file your tax return there by 31 January.<small>Upload the file; don’t retype or copy and paste the figures. HMRC doesn’t allow that.</small></span></li>
       </ol>
+      <button class="btn" id="mtd-save">${ICON.down}Save MTD totals (Excel file)</button>
+      <p class="fine">Totals from 6 April to today in HMRC’s own category names, one row each, for all your properties. Replacing furnishings is left out: it goes on your tax return, not in quarterly updates. Not yet tested with any of those products, so check the figures your software shows before you send.</p>
       <p class="fine">Checked against GOV.UK on 21 December 2026. A guide, not tax advice: check with HMRC or an accountant.</p>
-      <button class="btn" id="mtd-ok">Got it</button>`, s => { s.querySelector('#mtd-ok').onclick = closeSheet; });
+      <button class="btn btn-ghost" id="mtd-ok">Got it</button>`, s => {
+      s.querySelector('#mtd-ok').onclick = closeSheet;
+      s.querySelector('#mtd-save').onclick = () => { closeSheet(); pickTaxYear('MTD totals', exportMtdTotals); };
+    });
+  }
+
+  // MTD totals as a small Excel file: sheet 1 holds only category and amount rows (easy for bridging software to map),
+  // sheet 2 the notes. Made on the device; nothing is sent anywhere.
+  function exportMtdTotals(startYear) {
+    const t = RentUKLib.mtdTotals(expenses, payments, startYear, todayIso());
+    const notes = [
+      ['RentUK: Making Tax Digital totals for UK property (all properties together)'],
+      ['Tax year', t.taxYear.label],
+      ['From', ukDate(t.from)],
+      ['To', ukDate(t.to)],
+      ['Made on', ukDate(todayIso())],
+      [],
+      ['Totals run from the start of the tax year, as HMRC quarterly updates do. Rent is what you recorded as received.'],
+      ['Category names are HMRC’s, checked on GOV.UK on 21 December 2026. Check the mapping your software shows before you send.'],
+      ['Replacing furnishings (not in quarterly updates; claim it on your tax return)', t.replacement],
+      ['All expenses except residential finance costs, as one figure (only for software that asks for a single expenses total)', t.rows.slice(1, -1).reduce((a, r) => Math.round((a + r[1]) * 100) / 100, 0)],
+      ['Jointly owned property: these are the full amounts you recorded. Send only your share.'],
+      ['A guide, not tax advice. Check with HMRC or an accountant.']
+    ];
+    const bytes = RentUKLib.buildXlsx([{ name: 'MTD totals', rows: [['Category', 'Amount (GBP)'], ...t.rows] }, { name: 'Notes', rows: notes }]);
+    const blob = new Blob([bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = `rentuk-mtd-totals-${t.taxYear.label.replace('/', '-')}-to-${t.to}.xlsx`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showCustomAlert(`Saved totals for ${ukDate(t.from)} to ${ukDate(t.to)}. Upload the file to your Making Tax Digital software and check its figures before you send.${t.replacement ? ` Replacing furnishings (${money2(t.replacement)}) is left out: claim it on your tax return.` : ''}`, 'MTD totals ready');
   }
 
   function checkInfoSheet(key) {

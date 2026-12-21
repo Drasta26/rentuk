@@ -193,7 +193,13 @@ await step('demo: Making Tax Digital steps open from the Tax view', async () => 
   assert.match(sheet, /can’t send anything to HMRC/);
   assert.match(sheet, /7 August, 7 November, 7 February and 7 May/);
   assert.equal(await t.page.locator('#sheet a[href^="https://www.gov.uk/guidance/"]').count(), 3);
-  await t.page.click('#mtd-ok');
+  const [download] = await Promise.all([t.page.waitForEvent('download'), t.page.click('#mtd-save')]);
+  assert.match(download.suggestedFilename(), /^rentuk-mtd-totals-2026-27-to-2026-12-18\.xlsx$/);
+  const { readFile } = await import('node:fs/promises');
+  const bytes = await readFile(await download.path());
+  assert.equal(bytes.subarray(0, 2).toString(), 'PK');
+  assert.match(bytes.toString('utf8'), /Residential property finance costs/);
+  assert.match(await t.page.locator('#dialog, .dialog, [role="dialog"]').last().innerText(), /MTD totals ready/);
   assert.deepEqual(t.problems, []);
   assert.deepEqual(t.outside, []);
   await t.ctx.close();
