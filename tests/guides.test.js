@@ -17,7 +17,14 @@ test('guide pages carry the date, the not-legal-advice line, no scripts, and are
   for (const [file, html] of Object.entries(build())) {
     assert.ok(html.includes(VERIFIED), file);
     assert.ok(html.includes('not legal advice'), file);
-    assert.ok(!/<script/i.test(html), file);
+    // No code runs on the guide pages: the only script tag allowed is structured data (JSON, never executed).
+    const scripts = html.match(/<script\b[^>]*>/gi) || [];
+    assert.ok(scripts.every(t => t === '<script type="application/ld+json">'), `${file}: only JSON-LD`);
+    for (const m of html.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)) JSON.parse(m[1]);
+    assert.ok(/<title>[^<]{20,65}<\/title>/.test(html), `${file}: title length`);
+    const desc = html.match(/<meta name="description" content="([^"]*)">/)[1];
+    assert.ok(desc.length >= 70 && desc.length <= 170, `${file}: description length ${desc.length}`);
+    assert.ok(html.includes('<meta property="og:url"') && html.includes('twitter:card'), `${file}: share tags`);
     assert.ok(!/\bcompliant\b/i.test(html), `${file}: wording rule`);
     assert.ok(sitemap.includes(`guides/${file === 'index.html' ? '' : file}</loc>`), `${file} in sitemap`);
   }

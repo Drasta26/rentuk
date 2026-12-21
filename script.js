@@ -1157,7 +1157,7 @@ document.addEventListener('DOMContentLoaded', function() {
     openSheet('Menu', `
       <div class="pick-list">
         ${item('data', 'lock', 'Your data', 'Backup, restore, delete')}
-        ${item('resources', 'doc', 'Helpful resources', 'Official GOV.UK and HMRC pages')}
+        ${item('resources', 'doc', 'Helpful resources', 'Checklists and official GOV.UK pages')}
         ${item('feedback', 'chat', 'Feedback', 'Tell us what to fix')}
         ${item('about', 'info', 'Why RentUK?', 'Your App. Your Data. Your Choice.')}
         ${item('support', 'heart', 'Support RentUK', 'Share it or chip in')}
@@ -1413,12 +1413,18 @@ document.addEventListener('DOMContentLoaded', function() {
       ['dates', 'Use Making Tax Digital for Income Tax', 'https://www.gov.uk/guidance/use-making-tax-digital-for-income-tax']
     ]]
   ];
+  // RentUK's own plain-English checklists per nation (same rules as the app; guides/ is built from rules.js).
+  const GUIDES = [['England', 'england.html'], ['Wales', 'wales.html'], ['Scotland', 'scotland.html'], ['Northern Ireland', 'northern-ireland.html']];
   function resourcesSheet() {
-    openSheet('Helpful resources', RESOURCES.map(([group, links]) => `
+    openSheet('Helpful resources', `
+      <div class="list-head"><span>Landlord checklists (RentUK)</span></div>
+      <div class="pick-list">${GUIDES.map(([name, file]) => `
+        <a class="pick res-link" href="guides/${file}" target="_blank" rel="noopener">${chip('checks', 'sky', 'ichip-sm')}<strong>Legal checklist for ${esc(name)}</strong>${ICON.chevron}</a>`).join('')}
+      </div>` + RESOURCES.map(([group, links]) => `
       <div class="list-head"><span>${esc(group)}</span></div>
       <div class="pick-list">${links.map(([icon, label, url]) => `
         <a class="pick res-link" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${chip(icon, 'sky', 'ichip-sm')}<strong>${esc(label)}</strong>${ICON.chevron}</a>`).join('')}
-      </div>`).join('') + `<p class="fine">Official GOV.UK, HMRC and HSE pages. They open in your browser; RentUK sends nothing to them.</p>`);
+      </div>`).join('') + `<p class="fine">RentUK's own checklists, then official GOV.UK, HMRC and HSE pages. They open in your browser; RentUK sends nothing to them.</p>`);
   }
 
   // ---- Ask RentUK: chat with Claude through the RentUK relay (relay/worker.mjs, a Cloudflare Worker) ----

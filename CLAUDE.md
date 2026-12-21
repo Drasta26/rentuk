@@ -160,3 +160,9 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - iPhone/iPad in a browser tab: setup step 1 suggests adding to the home screen first, because Safari's data does not move into the home-screen app.
 - Tax: "Mortgage interest" cost category, kept out of costs and given a simplified 20% credit (never combined with the £1,000 allowance); the rent projection runs until a tenancy is ended, not to a fixed-term end date (matches `rentLedger`).
 - The app refuses to run inside another site's frame. Move-in pack footer names rentuk.bimuti.com. Dead code removed (`isPreview`, the no-relay chat branch, `showInstallBar`).
+
+## Search visibility (21 Dec 2026, version 2026-12-21.1; PR awaiting owner's merge)
+- Home: title and meta description shortened to fit Google (keywords: free UK landlord app, rent, gas safety, EICR, EPC, deposit); static fallback has a keyword h1 and links to every guide; JSON-LD is WebSite + Organization + WebApplication; scripts load with `defer` (Lighthouse mobile performance 93 to 100, LCP 2.6 s to 1.1 s locally).
+- Guides (generated, `node scripts/make-guides.js`): titles under 65 characters, descriptions 70-170, og:url, Twitter card, Article + BreadcrumbList JSON-LD with `dateModified` from `VERIFIED`, footer links to every nation. The only script tag allowed on guide pages is JSON-LD (test enforces it). Guide CSP allows `connect-src 'self'` only so Lighthouse can read robots.txt.
+- Menu → Helpful resources lists the four RentUK checklists first. `404.html` (noindex) links to the app and guides. Update `sitemap.xml` lastmod when pages change.
+- After merge: submit or re-submit the sitemap in Google Search Console (the site is verified by the `google…html` file) and, optionally, Bing Webmaster Tools.
