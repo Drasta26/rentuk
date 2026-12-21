@@ -318,6 +318,124 @@ await step('auto-backup: needs permission again after a restart, so one bar asks
   await ctx.close();
 });
 
+// Seeds one property (plus whatever a test needs) before the app starts, and only once so reloads keep later changes.
+const seed = data => `if (!localStorage.getItem('properties')) for (const [k, v] of Object.entries(${JSON.stringify(data)})) localStorage.setItem(k, typeof v === 'string' ? v : JSON.stringify(v));`;
+// Taps Next to the end of a list and returns every row title in the order shown.
+async function walkList(page, key, titles) {
+  const seen = [];
+  for (let i = 0; i < 60; i++) {
+    seen.push(...await page.locator(titles).allInnerTexts());
+    const next = page.locator(`[data-page="${key}"][data-dir="1"]`);
+    if (!await next.count() || await next.isDisabled()) return seen;
+    await next.click();
+  }
+  throw new Error('Next never reached the end of ' + key);
+}
+
+for (const size of [{ width: 390, height: 844 }, { width: 393, height: 660 }, { width: 320, height: 568 }, { width: 768, height: 1024 }, { width: 1280, height: 800 }]) {
+  await step(`Next reaches every row exactly once (${size.width}x${size.height})`, async () => {
+    const rows = [...Array(30)].map((_, i) => i);
+    const day = i => new Date(Date.UTC(2026, 11, 17 - i * 7)).toISOString().slice(0, 10);
+    for (const nation of ['england', 'wales', 'scotland', 'ni']) {
+      const t = await open('index.html', size, seed({
+        rentukLastBackup: String(Date.parse('2026-12-18')), // no backup reminder bar over the list
+        properties: [{ id: 'p1', name: 'Test house', nation, tenant: { name: 'Jo', rentAmount: '900', rentFrom: '2026-05-01' }, compliance: { gas: '2026-01-05' } }],
+        payments: rows.map(i => ({ id: 'pay' + i, propertyId: 'p1', date: day(i), amount: 100, note: 'payment ' + i })),
+        expenses: rows.map(i => ({ id: 'x' + i, propertyId: 'p1', date: day(i), amount: 10, description: 'cost ' + i, category: 'repairs' }))
+      }));
+      await tab(t.page, 'Checks');
+      const labels = await t.page.evaluate(n => window.RentUKLib.NATION_ITEMS(n).map(i => i.label), nation);
+      const seen = (await walkList(t.page, 'checks', '#main .check-row strong')).map(x => x.replace(/ good practice$/i, ''));
+      assert.deepEqual(seen, labels, nation + ' checks');
+      if (nation === 'england') {
+        await tab(t.page, 'Money');
+        assert.deepEqual(await walkList(t.page, 'payments', '#main .list .row small'), rows.map(i => 'payment ' + i));
+        await t.page.click('[data-money="expenses"]');
+        assert.deepEqual(await walkList(t.page, 'expenses', '#main .list .row strong'), rows.map(i => 'cost ' + i));
+      }
+      assert.deepEqual(t.problems, []);
+      await t.ctx.close();
+    }
+  });
+}
+
+const leaving = { id: 'p1', name: 'Test house', nation: 'england',
+  tenant: { name: 'Old Tenant', leaseStart: '2026-04-06', rentAmount: '1000', rentFrom: '2026-04-06', rentDueDay: 6 },
+  compliance: { gas: '2026-09-01', deposit: true, alarms: true, rightToRent: true, rraInfo: true, legionella: true } };
+
+await step('ending a tenancy clears per-tenant checks and keeps the rent owed and the tax estimate', async () => {
+  const t = await open('index.html', null, seed({ properties: [leaving], payments: [{ id: 'a', propertyId: 'p1', date: '2026-04-06', amount: 1000, note: '' }] }));
+  await tab(t.page, 'Property');
+  await t.page.click('[data-action="contact"]');
+  await t.page.click('#t-edit');
+  await t.page.click('#t-end-tenancy');
+  await t.page.fill('#e-date', '2026-12-01');
+  await t.page.click('#e-yes');
+  const p = await t.page.evaluate(() => JSON.parse(localStorage.getItem('properties'))[0]);
+  assert.deepEqual(p.compliance, { gas: '2026-09-01', legionella: true });
+  await tab(t.page, 'Money');
+  await t.page.click('[data-money="tax"]');
+  assert.doesNotMatch(await t.page.locator('.stats').innerText(), /£0\b/);
+  await tab(t.page, 'Home');
+  const card = t.page.locator('.hero-task');
+  assert.match(await card.innerText(), /Former tenant owes £7,000\.00/);
+  await card.click();
+  await t.page.click('[data-paid="0"]');
+  await t.page.fill('#pay-amount', '2500');
+  await t.page.click('#pay-save');
+  assert.match(await t.page.locator('#main').innerText(), /Former tenants owe £4,500\.00/);
+  await t.page.click('[data-action="past-rent"]');
+  await t.page.click('[data-settle="0"]');
+  assert.doesNotMatch(await t.page.locator('#main').innerText(), /Former tenants owe/);
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
+await step('a sold property stops asking for checks but stays in the tax figures, and can be let again', async () => {
+  const t = await open('index.html', null, seed({
+    properties: [leaving, { id: 'p2', name: 'Other house', nation: 'england', tenant: null, compliance: {} }],
+    payments: [{ id: 'a', propertyId: 'p1', date: '2026-05-06', amount: 9000, note: '' }] }));
+  await tab(t.page, 'Property');
+  await t.page.click('[data-action="edit-property"]');
+  await t.page.click('#p-ended');
+  await t.page.click('#le-yes');
+  assert.doesNotMatch(await t.page.locator('#main').innerText(), /Test house/);
+  await tab(t.page, 'Money');
+  await t.page.click('[data-money="tax"]');
+  assert.match(await t.page.locator('#main').innerText(), /Received so far: £9,000\.00/);
+  await t.page.click('[data-action="tax-summary"]');
+  assert.match(await t.page.locator('.pv-doc').innerText(), /Test house/);
+  await t.page.click('#pv-back');
+  await t.page.click('.prop-chip');
+  assert.match(await t.page.locator('.sheet').innerText(), /No longer let/);
+  await t.page.click('.pick[data-id="p1"]');
+  await tab(t.page, 'Property');
+  await t.page.click('[data-action="edit-property"]');
+  await t.page.click('#p-ended');
+  assert.equal(await t.page.evaluate(() => JSON.parse(localStorage.getItem('properties'))[0].letEnded), undefined);
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
+await step('a new phone can restore a backup from the first screen, and the demo cannot pretend to', async () => {
+  const t = await open('index.html');
+  const [chooser] = await Promise.all([t.page.waitForEvent('filechooser'), t.page.click('[data-action="restore"]')]);
+  await chooser.setFiles({ name: 'RentUK backup.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ properties: [leaving], expenses: [], payments: [] })) });
+  await t.page.click('#imp-yes');
+  await t.page.waitForTimeout(200);
+  await t.page.reload();
+  await t.page.waitForTimeout(400);
+  assert.match(await t.page.locator('.prop-chip').innerText(), /Test house/);
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+  const d = await open('index.html?demo');
+  await d.page.click('.menu-btn');
+  await d.page.click('[data-go="data"]');
+  assert.equal(await d.page.locator('#g-import').count(), 0);
+  assert.match(await d.page.locator('.sheet').innerText(), /Leave the demo to restore/);
+  await d.ctx.close();
+});
+
 await step('chat sends only the question and the nation', async () => {
   const t = await open('index.html?demo');
   await tab(t.page, 'Ask');

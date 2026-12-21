@@ -40,6 +40,7 @@
   // Kept for older callers: the England checklist.
   const COMPLIANCE_ITEMS = NATION_ITEMS('england');
   const ALL_KEYS = [...new Set(Object.values(RULES.NATION_RULES).flatMap(r => r.items.map(i => i.key)))];
+  const PER_TENANCY_KEYS = [...new Set(Object.values(RULES.NATION_RULES).flatMap(r => r.items.filter(i => i.perTenancy).map(i => i.key)))];
   const EPC_BANDS = ['A', 'B', 'C', 'D', 'E', 'F', 'G'];
   // Plain labels. "Up to date" means what the landlord recorded is current; it is never a legal guarantee.
   const STATUS_LABEL = { ok: 'Up to date', soon: 'Expiring soon', expired: 'Expired', missing: 'Action required',
@@ -139,17 +140,27 @@
   // HMRC also limits it by income above the personal allowance). The £1,000 property allowance cannot be combined
   // with costs or with that credit, so the estimate uses whichever leaves less tax at the basic rate.
   const FINANCE_CATEGORY = 'mortgage';
+  // A property's tenancies, oldest first: past ones (by the day they ended), then the current one.
+  function tenanciesOf(p) {
+    const past = ((p && p.pastTenants) || []).filter(Boolean).slice().sort((a, b) => String(a.endedOn || '').localeCompare(String(b.endedOn || '')));
+    return p && p.tenant ? [...past, p.tenant] : past;
+  }
   function rentalEstimate(properties, expenses, startYear) {
     const ty = taxYear(startYear);
     const yearDays = daysBetween(ty.start, ty.end) + 1;
     const inYear = e => e && date(e.date) && e.date >= ty.start && e.date <= ty.end;
     const rows = (properties || []).map(p => {
-      const t = p.tenant || {};
-      const rent = parseFloat(t.rentAmount) || 0;
-      const leaseFrom = date(t.leaseStart) || ty.start;
-      // Tenancies run on until they are ended (a fixed-term end date does not stop rent), as in rentLedger.
-      const leaseTo = date(t.endedOn) || ty.end;
-      const income = rent * 12 * overlapDays(ty.start, ty.end, leaseFrom, leaseTo) / yearDays;
+      // Past tenancies count too: rent earned before a tenant left (or the property was sold) is still this year's income.
+      let income = 0, after = '';
+      tenanciesOf(p).forEach(t => {
+        const rent = parseFloat(t.rentAmount) || 0;
+        // With no start date, a tenancy is taken to begin once the one before it ended, so no day is counted twice.
+        const leaseFrom = date(t.leaseStart) || after || ty.start;
+        // Tenancies run on until they are ended (a fixed-term end date does not stop rent), as in rentLedger.
+        const leaseTo = date(t.endedOn) || ty.end;
+        income += rent * 12 * overlapDays(ty.start, ty.end, leaseFrom, leaseTo) / yearDays;
+        if (date(t.endedOn)) after = addDays(t.endedOn, 1);
+      });
       const mine = (expenses || []).filter(e => inYear(e) && e.propertyId === p.id);
       const sum = list => list.reduce((s2, e) => s2 + (Number(e.amount) || 0), 0);
       const finance = sum(mine.filter(e => e.category === FINANCE_CATEGORY));
@@ -290,7 +301,9 @@
     const ended = date(t.endedOn) && t.endedOn < todayIso ? t.endedOn : null;
     const until = ended || todayIso;
     const dues = rent > 0 && from ? dueDates(from, until, day).map(d => ({ d, amount: rentAt(t, d) })) : [];
-    const paidList = from ? (payments || []).filter(x => x && x.propertyId === propertyId && date(x.date) && x.date >= from)
+    const paidList = from ? (payments || []).filter(x => x && x.propertyId === propertyId && date(x.date) && x.date >= from
+      // A payment marked as a former tenant's never pays off anyone else's rent.
+      && (!x.tenancyId || x.tenancyId === t.id))
       .sort((a, b) => a.date.localeCompare(b.date)) : [];
     const paid = Math.round(paidList.reduce((s, x) => s + (Number(x.amount) || 0), 0) * 100) / 100;
     const expected = Math.round(dues.reduce((n, x) => n + x.amount, 0) * 100) / 100;
@@ -308,6 +321,27 @@
       nextDue, nextAmount: nextDue ? rentAt(t, nextDue) : 0, lastPayment, dueCount: dues.length
     };
   }
+  // Former tenants of one property who still owe rent, newest first, unless the landlord has stopped chasing it.
+  // Payments with no name on them belong to a former tenant only until the next tenancy's rent starts.
+  function pastArrears(p, payments, todayIso) {
+    const all = tenanciesOf(p);
+    return all.map((t, i) => {
+      if (t === p.tenant || t.settled) return null;
+      const next = all[i + 1], nextStart = next ? rentFromOf(next) : null;
+      const mine = (payments || []).filter(x => x && (x.tenancyId || !nextStart || x.date < nextStart));
+      return { tenant: t, ledger: rentLedger(t, mine, p.id, todayIso) };
+    }).filter(x => x && x.ledger.arrears > 0).reverse();
+  }
+
+  // Ends the current tenancy: it moves to the property's history, and checks done once per tenant
+  // (`perTenancy` in rules.js) go back to "not recorded", so the next tenant never inherits them.
+  function endTenancy(p, endedOn, id) {
+    if (!p || !p.tenant) return p;
+    const compliance = { ...(p.compliance || {}) };
+    PER_TENANCY_KEYS.forEach(k => { delete compliance[k]; });
+    return { ...p, tenant: null, compliance, pastTenants: [{ ...p.tenant, id, endedOn }, ...(p.pastTenants || [])].slice(0, 50) };
+  }
+
   // Money actually received between two dates (inclusive), for one property or all.
   function received(payments, fromIso, toIso, propertyId) {
     return Math.round((payments || []).filter(x => x && date(x.date) && x.date >= fromIso && x.date <= toIso &&
@@ -632,6 +666,8 @@
       ...(t.depositRef ? { depositRef: text(t.depositRef) } : {}),
       ...(date(t.depositReceived) ? { depositReceived: t.depositReceived } : {}),
       ...(date(t.depositProtected) ? { depositProtected: t.depositProtected } : {}),
+      ...(isSafeId(t.id) ? { id: t.id } : {}),
+      ...(t.settled === true ? { settled: true } : {}),
       ...(date(t.endedOn) ? { endedOn: t.endedOn } : {}),
       ...(Array.isArray(t.rentHistory) ? { rentHistory: t.rentHistory.slice(0, 60).filter(r => r && date(r.from) && Number.isFinite(parseFloat(r.amount)) && parseFloat(r.amount) >= 0)
         .map(r => ({ from: r.from, amount: parseFloat(r.amount) })) } : {})
@@ -655,6 +691,7 @@
     if (props) data.properties = props.map(p => ({
       id: p.id, name: text(p.name) || 'Untitled property', address: text(p.address), nation: nationOf(p),
       tenant: cleanTenant(p.tenant), createdAt: text(p.createdAt),
+      ...(date(p.letEnded) ? { letEnded: p.letEnded } : {}),
       ...(Array.isArray(p.pastTenants) ? { pastTenants: p.pastTenants.slice(0, 50).map(cleanTenant).filter(Boolean) } : {}),
       ...(p.compliance ? { compliance: cleanCompliance(p.compliance) } : {})
     }));
@@ -671,7 +708,8 @@
       id: a.id, name: text(a.name), dueDate: date(a.dueDate), completed: a.completed === true, propertyId: idOrNull(a.propertyId)
     }));
     if (pays) data.payments = pays
-      .map(x => ({ id: x.id, propertyId: idOrNull(x.propertyId), date: date(x.date), amount: parseFloat(x.amount), note: text(x.note) }))
+      .map(x => ({ id: x.id, propertyId: idOrNull(x.propertyId), date: date(x.date), amount: parseFloat(x.amount), note: text(x.note),
+        ...(isSafeId(x.tenancyId) ? { tenancyId: x.tenancyId } : {}) }))
       .filter(x => Number.isFinite(x.amount) && x.amount >= 0 && x.date && x.propertyId);
     if (iss) data.issues = iss.map(cleanIssue).filter(i => i.propertyId);
     if (docs) data.documents = docs.map(cleanDoc).filter(d => d.propertyId && d.mime);
@@ -795,7 +833,7 @@
     return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(String(locked.iv)) }, key, unb64(String(locked.data))));
   }
 
-  const RentUKLib = { isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  const RentUKLib = { tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, mtdTotals, buildXlsx, crc32, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 

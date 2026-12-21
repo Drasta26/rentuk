@@ -53,7 +53,7 @@ Double-click `index.html` (opens in the default browser), or run `python3 -m htt
 - Wording rule: never say a landlord is "compliant". Use "up to date (as recorded)", and keep "a guide, not legal advice". Statuses: Up to date, Expiring soon (60 days), Expired, Action required, Not applicable, Unable to verify. Only legal duties are scored; not applicable is excluded.
 - Rent: `rentLedger` counts monthly dues from `rentFrom` (or lease start) to today or tenancy end and compares with recorded payments; payments pay off the oldest month first. Only recorded payments count as received.
 - Deposits: `depositCheck` caps (England 5/6 weeks, Scotland 2 months, NI 1 month, Wales none found) and deadlines (30 days; Scotland 30 working days, bank holidays not excluded; NI 28 days).
-- Screens fit the phone: `render()` draws lists optimistically then trims rows until nothing overflows (measured with animations paused); re-fits on resize. Tested at 390x844 and 375x667 (all screens fit) and 320x568 (Home, Rent and Tax may scroll slightly).
+- Screens fit the phone: `fitList()` measures one draw with every row, picks one rows-per-page number and `pager()` uses it on every page (since 2026-12-21.9; the old per-page trimming made Next skip rows); re-fits on resize. Tested at 390x844 and 375x667 (all screens fit) and 320x568 (Home, Rent and Tax may scroll slightly).
 - Tests: `npm test`, 80 passing on 19 Nov 2026 (new files: tests/compliance, deposit, documents, csv, review-fixes).
 - Independent review fixes (19 Nov): tenancies without a tracking date start tracking on first load (no false arrears); rent changes keep a history; a fixed-term end does not stop rent (only End tenancy); Scotland deposit deadline from tenancy start; local dates not UTC; restore replaces all lists and removes orphan files; documents open in a new tab; preview says nothing is saved.
 
@@ -197,3 +197,12 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 ## Bimuti link and llms.txt (21 Dec 2026, version 2026-12-21.7; owner asked from the Bimuti SEO thread)
 - `llms.txt` at the root: plain summary for AI search tools. Keep it in step with the app's promises.
 - Link back to https://bimuti.com/ (owner: not visible on the app itself) in the static fallback in `index.html`, and the guide footers (`make-guides.js`). JSON-LD Organization has `parentOrganization` Bimuti.
+
+## Fixes from the 10-landlord test (21 Dec 2026, version 2026-12-21.9)
+- Next no longer skips rows: rows per page are the same on every page of a list. Never fit rows page by page again. Lists of more than 10 pages show "Page x of y" instead of dots. On short phones the notes under a list may scroll, but Next stays clear of the tab bar and the + button.
+- Checks with `perTenancy: true` in `rules.js` (deposit, alarms, Right to Rent, tenant papers) go back to "not recorded" when a tenancy ends (`endTenancy` in `lib.js`). Set the flag on any new per-tenant check.
+- Tax estimate adds up past and current tenancies (`tenanciesOf`, `rentalEstimate`). Rent a former tenant still owes stays on Home (`pastArrears`) until paid or "Stop chasing" (`settled` on the past tenancy). Payments for a former tenant carry its id in `tenancyId`, so they never count towards the next tenant.
+- "Sold or no longer let?" on the property details sheet sets `letEnded` (a date): the property leaves Home, checks and calendar but its records stay in the tax figures. It can be let again. Deleting is still possible and its warning points here.
+- "Restore a backup" is on the first screen. The demo no longer offers restore, and "restored" shows only when the data was saved.
+- New tests: `tests/tenancy-end.test.js`, and smoke steps that walk every list with Next at five screen sizes for all four nations.
+- Known and not changed: the backup reminder bar can cover Next and + until dismissed.

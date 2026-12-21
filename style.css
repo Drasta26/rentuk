@@ -201,6 +201,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .pager-btn { display: flex; align-items: center; gap: 2px; min-height: 44px; padding: 0 14px; border-radius: 999px; font-weight: 600; box-shadow: var(--glass-hi); }
 .pager-btn svg { width: 18px; height: 18px; }
 .pager-btn:disabled { opacity: 0.35; cursor: default; }
+.pager-count { color: var(--muted); font-size: 0.78rem; white-space: nowrap; }
 .pager-dots { display: flex; gap: 6px; }
 .pager-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(79, 70, 229, 0.2); transition: width 0.25s; }
 .pager-dots i.on { background: var(--brand); width: 20px; border-radius: 4px; }
@@ -904,6 +905,7 @@ body:has(.wizard-overlay, .sheet-overlay, #chat-screen, #custom-alert) :is(#pwa-
 .land-go { width: min(100%, 330px); gap: 6px; }
 .land-go svg { width: 18px; height: 18px; }
 .land-setup { color: var(--brand-text); font-weight: 700; min-height: 44px; padding: 8px 14px; }
+.land-restore { min-height: 44px; font-size: 0.9rem; }
 .landing .privacy-line { margin-top: 0; }
 @media (prefers-reduced-motion: reduce) {
   .land-glow { animation: none; }
