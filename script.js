@@ -1239,7 +1239,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function dataSheet() {
     openSheet('Your data', `
-      <p class="sheet-lead">${ICON.lock}<span>Everything is stored only in this browser on this device. We never see it, so we can’t recover it. Deleting the app or clearing browser data deletes it too. Keep a backup somewhere safe, such as iCloud or Google Drive.</span></p>
+      <p class="sheet-lead">${ICON.lock}<span>Everything is stored only in this browser on this device. There’s no account and no copy anywhere else, so we can’t recover it. <strong>If you delete the app, clear your browser data or lose your phone, your data is gone</strong> unless you’ve saved a backup. Keep one somewhere safe, such as iCloud or Google Drive.</span></p>
       ${isDemo ? '' : `<p class="fine">${metaGet(BACKUP_AT) ? 'Last backup: ' + new Date(metaGet(BACKUP_AT)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'No backup saved yet.'}</p>`}
       <div class="stack">
         <button class="btn" id="g-export">${ICON.down}Save backup to phone or cloud</button>
@@ -1580,7 +1580,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // Plain-English privacy notice (updated 20 Dec 2026). Keep in step with PRIVACY.md.
   function privacySheet() {
     openSheet('Privacy notice', `
-      <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it. Backups, reports and exports are made only when you choose, and you can protect a backup file with a password that never leaves your device. Backups list your documents but not the files themselves: use “Save all documents” for those. Reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
+      <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it, and there’s no account, so there is no copy anywhere else: if you delete the app, clear your browser data or lose the device, the data is gone unless you saved a backup. Backups, reports and exports are made only when you choose, and you can protect a backup file with a password that never leaves your device. Backups list your documents but not the files themselves: use “Save all documents” for those. Reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
       <p class="story"><strong>No tracking.</strong> No accounts, cookies, adverts or trackers, and no analytics code in the app. The browser’s own storage is used only to make the app work. The app’s pages are delivered by GitHub and Cloudflare. Like any website host, they handle your internet (IP) address to send you the pages. Cloudflare counts visits on its own servers and shows us totals only, such as how many visits the site had. We cannot see who visited, and nothing you enter in the app is sent.</p>
       <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat.</p>
       <p class="story"><strong>If you support RentUK.</strong> Payments go through Ko-fi, which handles your card details; we never see them. Ko-fi shares the name and email you give it with us, and we use them only to say thank you and to reply.</p>
@@ -1837,7 +1837,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!window.RentUKLib.backupDue(Date.now(), worthBackingUp(), metaGet(BACKUP_AT), metaGet(BACKUP_SNOOZE))) return;
     const ever = metaGet(BACKUP_AT) > 0;
     window.RentUKPwa.showBar('backup-nudge',
-      ever ? 'Time for a fresh backup. We can’t recover your data for you.' : 'Save a backup. We can’t recover your data for you.',
+      ever ? 'Time for a fresh backup. Deleting the app deletes your data.' : 'Save a backup. Deleting the app deletes your data.',
       'Back up', bar => { bar.remove(); render(); exportData(); });
     const close = document.querySelector('#backup-nudge .pwa-close');
     if (close) { close.setAttribute('aria-label', 'Remind me later'); close.addEventListener('click', () => { metaSet(BACKUP_SNOOZE, Date.now()); render(); }); }
@@ -2314,7 +2314,7 @@ document.addEventListener('DOMContentLoaded', function() {
           <select id="wz-nation">${Object.entries(RentUKLib.NATIONS).map(([k, label]) => `<option value="${k}" ${k === answers.nation ? 'selected' : ''}>${label}</option>`).join('')}</select>
           <label class="wizard-label" for="wz-rent">Monthly rent (optional)</label>
           <input id="wz-rent" type="number" min="0" step="1" placeholder="£" value="${esc(answers.rent)}">
-          <p class="wizard-hint wizard-lock">${ICON.lock}Stays on this device. No account, no sign-up.</p>
+          <p class="wizard-hint wizard-lock">${ICON.lock}No account: delete the app and your data goes too. Back up.</p>
           ${window.RentUKPwa && window.RentUKPwa.iosInBrowser && window.RentUKPwa.iosInBrowser() ? `<p class="wizard-hint">On iPhone, <button class="link-btn inline" data-action="wz-add-home">add RentUK to your home screen</button> first and set up there: what you enter in Safari stays in Safari and doesn’t move into the home-screen app.</p>` : ''}
           <p class="wizard-hint"><a href="?demo" class="demo-link">Just looking? Try the demo first →</a></p>`, 'Next →');
       } else if (step === 1) {

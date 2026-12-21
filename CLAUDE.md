@@ -176,3 +176,7 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Guides (generated, `node scripts/make-guides.js`): titles under 65 characters, descriptions 70-170, og:url, Twitter card, Article + BreadcrumbList JSON-LD with `dateModified` from `VERIFIED`, footer links to every nation. The only script tag allowed on guide pages is JSON-LD (test enforces it). Guide CSP allows `connect-src 'self'` only so Lighthouse can read robots.txt.
 - Menu → Helpful resources lists the four RentUK checklists first. `404.html` (noindex) links to the app and guides. Update `sitemap.xml` lastmod when pages change.
 - After merge: submit or re-submit the sitemap in Google Search Console (the site is verified by the `google…html` file) and, optionally, Bing Webmaster Tools.
+
+## Plain "no account, no copy" warning (21 Dec 2026, version 2026-12-21.2; owner asked for it spelled out)
+- Setup step 1, the backup reminder bar, Menu → Your data, the in-app privacy notice, `PRIVACY.md` and `README.md` now say plainly: there is no account and no copy anywhere else, so deleting the app, clearing browser data or losing the device loses the data unless a backup was saved.
+- Automatic backup or sync is not built; options were put to the owner for a choice first.
