@@ -340,7 +340,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <button class="link-btn land-setup" data-action="setup">or set up my property</button>
         </div>
         <div class="land-group">
-        <p class="privacy-line">Free for everyone · No adverts</p>
+        <p class="privacy-line"><span>Free for everyone · No adverts · by <a href="https://bimuti.com/">Bimuti</a></span></p>
         <p class="privacy-line tagline-line land-sign">${ICON.lock}<span>Your App. Your Data. Your Choice.</span></p>
         </div>
       </div>`;

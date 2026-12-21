@@ -1,0 +1,19 @@
+# RentUK
+
+> RentUK (rentuk.bimuti.com) is a free, private web app for UK landlords. It tracks rent, gas safety, EICR, EPC and deposit dates, repairs, documents and a simple rental tax estimate, with rules for England, Wales, Scotland and Northern Ireland. No sign-up and no adverts; property data stays on the landlord's device. A guide, not legal advice.
+
+## App
+- [RentUK app](https://rentuk.bimuti.com/): open in any browser; installable as a home-screen app.
+- [Example with made-up data](https://rentuk.bimuti.com/?demo): nothing is saved.
+
+## Landlord checklists
+- [All UK nations](https://rentuk.bimuti.com/guides/)
+- [England](https://rentuk.bimuti.com/guides/england.html)
+- [Wales](https://rentuk.bimuti.com/guides/wales.html)
+- [Scotland](https://rentuk.bimuti.com/guides/scotland.html)
+- [Northern Ireland](https://rentuk.bimuti.com/guides/northern-ireland.html)
+
+## About
+- Made by [Bimuti](https://bimuti.com/). Open source (MIT): https://github.com/Drasta26/rentuk
+- Privacy: https://github.com/Drasta26/rentuk/blob/main/PRIVACY.md
+- Contact: contact@bimuti.com

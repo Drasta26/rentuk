@@ -94,7 +94,7 @@ ${body}
 </section>
 <p class="fine">Checked against official sources on <time datetime="${isoDate(VERIFIED)}">${esc(VERIFIED)}</time>. This is a simplified guide, not legal advice. Rules change often: read the official page linked under each item before you act, and get advice if you are unsure.</p>
 </main>
-<footer><a href="./">All guides</a> · ${NATIONS.map(n => `<a href="${n[2]}">${esc(n[1])}</a>`).join(' · ')}<br><a href="../">RentUK app</a> · <a href="https://github.com/Drasta26/rentuk/blob/main/PRIVACY.md">Privacy</a><br>Your app. Your data. Your choice.</footer>
+<footer><a href="./">All guides</a> · ${NATIONS.map(n => `<a href="${n[2]}">${esc(n[1])}</a>`).join(' · ')}<br><a href="../">RentUK app</a> · <a href="https://github.com/Drasta26/rentuk/blob/main/PRIVACY.md">Privacy</a><br>Your app. Your data. Your choice. Made by <a href="https://bimuti.com/">Bimuti</a>.</footer>
 </body>
 </html>
 `;
