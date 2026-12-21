@@ -23,13 +23,14 @@ const base = `http://127.0.0.1:${server.address().port}/`;
 
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH, args: ['--no-sandbox'] } : {});
 let failed = false;
-const step = async (name, fn) => {
-  try { await fn(); console.log('ok   ' + name); } catch (e) { failed = true; console.log('FAIL ' + name + '\n     ' + String(e.message).split('\n')[0]); }
+const step = async (name, fn) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+  try { await fn(); console.log('ok   ' + name); } catch (e) { failed = true; console.log('FAIL ' + name + '\n     ' + String(e.stack).split('\n').slice(0,6).join(' / ')); }
 };
 
-async function open(path, size = { width: 390, height: 844 }) {
-  const ctx = await browser.newContext({ viewport: size, locale: 'en-GB', serviceWorkers: 'block' });
+async function open(path, size = { width: 390, height: 844 }, init = null, ctxIn = null) {
+  const ctx = ctxIn || await browser.newContext({ viewport: size || { width: 390, height: 844 }, locale: 'en-GB', serviceWorkers: 'block' });
   const page = await ctx.newPage();
+  if (init) await page.addInitScript(init);
   await page.clock.setFixedTime(new Date('2026-12-18T10:00:00')); // demo data is built around today, so keep the day fixed
   const problems = [], outside = [];
   let chatBody = null;
@@ -203,6 +204,118 @@ await step('demo: Making Tax Digital steps open from the Tax view', async () => 
   assert.deepEqual(t.problems, []);
   assert.deepEqual(t.outside, []);
   await t.ctx.close();
+});
+
+// Automatic backup (Chrome/Edge on computers). The real file picker needs a person, so the test hands the app a real
+// file handle from the browser's private file system instead; everything else (IndexedDB, writing, reload) is real.
+const fakePicker = () => {
+  window.showSaveFilePicker = async () => (await navigator.storage.getDirectory()).getFileHandle('RentUK auto-backup.json', { create: true });
+};
+const readAutoFile = page => page.evaluate(async () => (await (await (await navigator.storage.getDirectory()).getFileHandle('RentUK auto-backup.json')).getFile()).text());
+const openYourData = async page => { await page.click('.menu-btn'); await page.click('[data-go="data"]'); await page.waitForTimeout(300); };
+
+await step('auto-backup: hidden where the browser has no file picker', async () => {
+  const t = await open('index.html?setup', { width: 390, height: 844 }, () => { delete window.showSaveFilePicker; });
+  await t.page.fill('#wz-name', 'Test house');
+  for (let i = 0; i < 4; i++) await t.page.click('.wizard-next');
+  await t.page.waitForTimeout(800);
+  await t.page.goto(base + 'index.html');
+  await t.page.waitForTimeout(800);
+  await openYourData(t.page);
+  assert.equal(await t.page.locator('#g-auto').count(), 0);
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
+for (const size of [{ width: 1280, height: 800 }, { width: 320, height: 568 }]) {
+  await step(`auto-backup: turn on, writes after each save, survives reload, turn off (${size.width}x${size.height})`, async () => {
+    const t = await open('index.html?setup', size, fakePicker);
+    await t.page.fill('#wz-name', 'Test house');
+    for (let i = 0; i < 4; i++) await t.page.click('.wizard-next');
+    await t.page.waitForTimeout(800);
+    await t.page.goto(base + 'index.html');
+    await t.page.waitForTimeout(800);
+    await openYourData(t.page);
+    await t.page.click('#g-auto');
+    await t.page.waitForTimeout(800);
+    const first = JSON.parse(await readAutoFile(t.page));
+    assert.equal(first.properties[0].name, 'Test house');
+    assert.match(await t.page.locator('#g-auto-status').innerText(), /^Auto-backup on: RentUK auto-backup\.json, last saved .+\. Documents aren’t included\.$/);
+    const sheetFits = await t.page.evaluate(() => { const s = document.getElementById('sheet'); return !s || s.getBoundingClientRect().bottom <= innerHeight + 1; });
+    assert.ok(sheetFits, 'Your data sheet fits on screen');
+    if (size.width === 320) await t.page.screenshot({ path: '/tmp/auto-320.png' });
+    // A change saved anywhere is written to the file about 2 seconds later.
+    await t.page.click('.sheet-close');
+    await t.page.waitForTimeout(400);
+    await tab(t.page, 'Property');
+    await t.page.click('[data-action="edit-property"]');
+    await t.page.fill('#p-name', 'Renamed');
+    await t.page.click('#p-save');
+    await t.page.waitForTimeout(2600);
+    assert.equal(JSON.parse(await readAutoFile(t.page)).properties[0].name, 'Renamed');
+    await t.page.reload(); await t.page.waitForTimeout(1500);
+    assert.equal(await t.page.locator('#auto-resume').count(), 0, 'permission still granted, so no resume bar');
+    assert.equal(await t.page.locator('#backup-nudge').count(), 0, 'no backup reminder while auto-backup works');
+    await openYourData(t.page);
+    assert.match(await t.page.locator('#g-auto-status').innerText(), /Auto-backup on/);
+    // Delete all must never overwrite the backup file with an empty app.
+    if (size.width === 1280) {
+      await t.page.click('#delete-all-btn');
+      await t.page.fill('#delete-confirm-input', 'DELETE');
+      await t.page.click('#delete-go');
+      await t.page.waitForTimeout(3000);
+      assert.equal(JSON.parse(await readAutoFile(t.page)).properties[0].name, 'Renamed', 'backup file kept after Delete all');
+      const kept = await t.page.evaluate(() => window.RentUKFiles.get('setting:auto-backup'));
+      assert.equal(kept, undefined, 'Delete all also forgets the auto-backup file');
+      assert.deepEqual(t.problems, []);
+      await t.ctx.close();
+      return;
+    }
+    await t.page.click('#g-auto-off');
+    await t.page.waitForTimeout(300);
+    assert.equal(await t.page.locator('#g-auto').count(), 1, 'turned off: the turn-on button is back');
+    assert.deepEqual(t.problems, []);
+    assert.deepEqual(t.outside, []);
+    await t.ctx.close();
+  });
+}
+
+await step('auto-backup: needs permission again after a restart, so one bar asks once, and a tap resumes', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'en-GB', serviceWorkers: 'block' });
+  const t = await open('index.html?setup', null, fakePicker, ctx);
+  await t.page.fill('#wz-name', 'Test house');
+  for (let i = 0; i < 4; i++) await t.page.click('.wizard-next');
+  await t.page.waitForTimeout(800);
+  await t.page.goto(base + 'index.html'); await t.page.waitForTimeout(800);
+  await openYourData(t.page);
+  await t.page.click('#g-auto');
+  await t.page.waitForTimeout(800);
+  await t.page.close();
+  // Same browser profile, new page: the browser now says "prompt" until the user taps.
+  const lapsed = () => {
+    const proto = FileSystemHandle.prototype;
+    let granted = false;
+    proto.queryPermission = async () => granted ? 'granted' : 'prompt';
+    proto.requestPermission = async () => { granted = true; return 'granted'; };
+  };
+  const u = await open('index.html', null, lapsed, ctx);
+  await u.page.waitForTimeout(1500);
+  assert.equal(await u.page.locator('#auto-resume').count(), 1, 'one resume bar');
+  assert.equal(await u.page.locator('#backup-nudge').count(), 0, 'not two bars at once');
+  await u.page.click('#auto-resume .pwa-close');
+  await openYourData(u.page);
+  assert.match(await u.page.locator('#g-auto-status').innerText(), /^Auto-backup paused/);
+  await u.page.click('.sheet-close');
+  await u.page.waitForTimeout(3000);
+  assert.equal(await u.page.locator('#auto-resume').count(), 0, 'never asks twice in one session');
+  await openYourData(u.page);
+  await u.page.click('#g-auto-resume');
+  await u.page.waitForTimeout(800);
+  await openYourData(u.page);
+  assert.match(await u.page.locator('#g-auto-status').innerText(), /^Auto-backup on/);
+  assert.deepEqual(u.problems, []);
+  assert.deepEqual(u.outside, []);
+  await ctx.close();
 });
 
 await step('chat sends only the question and the nation', async () => {

@@ -181,3 +181,15 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - After a report, move-in pack or tax summary opens, a small thank-you card under the document offers "Support RentUK" (Ko-fi) and "Tell me one thing" (prefilled email). Screen only, hidden when printing; never in demo; at most once a week (`thanksDue`, key `rentukThanksAt`, cleared by Delete all). Never a pop-up, never on first visit.
 - Menu → Feedback: "Email us" now opens a prefilled email asking "What nearly stopped you using RentUK, or what would you add?". Label unchanged, so the relay prompt and privacy notices still match.
 - Guide pages: one quiet Ko-fi line in the call-to-action box.
+
+## Plain "no account, no copy" warning (21 Dec 2026, version 2026-12-21.2; owner asked for it spelled out)
+- Setup step 1, the backup reminder bar, Menu → Your data, the in-app privacy notice, `PRIVACY.md` and `README.md` now say plainly: there is no account and no copy anywhere else, so deleting the app, clearing browser data or losing the device loses the data unless a backup was saved.
+- Automatic backup or sync is not built; options were put to the owner for a choice first.
+
+## Easier backup, no sync (21 Dec 2026, version 2026-12-21.6; owner asked for it; builds on PR 30)
+- Computers (only where `window.showSaveFilePicker` exists, i.e. Chrome/Edge desktop; hidden everywhere else and in demo): Menu → Your data → "Back up automatically to a file". The landlord picks a file, ideally in an iCloud Drive, OneDrive, Dropbox or Google Drive folder so it also gets a cloud copy. RentUK sends nothing anywhere; no new network hosts; CSP unchanged.
+- The file handle is kept in IndexedDB (`rentuk-files`, key `setting:auto-backup`). After each `saveData()` (debounced 2 s) `writeAutoBackup()` writes `backupJson()` (the same JSON as `exportData()`), then `rememberBackup()`; time in `rentukAutoBackupAt` (in `DATA_KEYS`). Never writes with no properties, so an empty app can't overwrite a good backup. Delete all stops it first and its `clear()` forgets the handle.
+- On start, if permission is not "granted", one bar "Resume automatic backup" (needs a tap; `requestPermission` needs a user gesture). At most once per session (`auto.asked`). A failed write with lapsed permission shows the same bar (still once).
+- Your data shows "Auto-backup on: [file], last saved [time]" or "paused" with Resume, plus "Turn off automatic backup". Documents are not included (same as normal backups); the sheet says so.
+- Logic in `lib.js`: `autoBackupState`, `autoBackupShouldWrite`. `backupDue` is now weekly (`BACKUP_EVERY_DAYS = 7`, was 30), keeps the 7-day "Later" snooze and the `worthBackingUp()` wait, and takes a 5th argument: no reminder while auto-backup is on and working. Phones keep the one-tap "Back up" (share sheet).
+- Tests: `tests/auto-backup.test.js`; e2e uses a real Origin Private File System handle in place of the picker (the real picker needs a person). Not tested in a real Chrome/Edge picker with a real cloud-drive folder.

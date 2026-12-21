@@ -711,7 +711,7 @@
   }
 
   // Every key RentUK keeps in this browser. Other apps on the same site keep their own keys, so only these are cleared.
-  const DATA_KEYS = ['expenses', 'properties', 'reminders', 'aobReminders', 'payments', 'issues', 'documents', 'currentPropertyId', 'rentukInstallHintDismissed', 'rentukLastBackup', 'rentukBackupSnooze', 'rentukThanksAt'];
+  const DATA_KEYS = ['expenses', 'properties', 'reminders', 'aobReminders', 'payments', 'issues', 'documents', 'currentPropertyId', 'rentukInstallHintDismissed', 'rentukLastBackup', 'rentukBackupSnooze', 'rentukAutoBackupAt', 'rentukThanksAt'];
 
   // Remove all RentUK keys; returns { ok } instead of throwing when storage is blocked.
   function clearAll(storage, keys = DATA_KEYS) {
@@ -739,13 +739,28 @@
     return e.key === null || (SAVED_KEYS.includes(e.key) && e.newValue === null);
   }
 
-  // Backup reminder: due once there is something to lose, then monthly.
+  // Backup reminder: due once there is something to lose, then weekly.
   // Times are milliseconds; 0 means never. "Later" pauses it for a week.
+  // No reminder while automatic backup to a file is on and working (computers only).
   const DAY_MS = 86400000;
-  function backupDue(now, hasData, lastBackup, snoozedAt) {
-    if (!hasData) return false;
+  const BACKUP_EVERY_DAYS = 7;
+  function backupDue(now, hasData, lastBackup, snoozedAt, autoWorking) {
+    if (!hasData || autoWorking) return false;
     if (snoozedAt && now - snoozedAt < 7 * DAY_MS) return false;
-    return !lastBackup || now - lastBackup >= 30 * DAY_MS;
+    return !lastBackup || now - lastBackup >= BACKUP_EVERY_DAYS * DAY_MS;
+  }
+
+  // Automatic backup to a file the user picked (Chrome/Edge on computers, File System Access API).
+  // supported: the browser has showSaveFilePicker; hasFile: a file handle is kept; permission: 'granted' | 'prompt' | 'denied'.
+  // 'off' = not set up, 'on' = writing after each save, 'paused' = needs a tap to resume, 'unsupported' = hidden.
+  function autoBackupState(supported, hasFile, permission) {
+    if (!supported) return 'unsupported';
+    if (!hasFile) return 'off';
+    return permission === 'granted' ? 'on' : 'paused';
+  }
+  // Only write when it is on and there is something to keep, so an empty app never overwrites a good backup.
+  function autoBackupShouldWrite(state, hasData) {
+    return state === 'on' && !!hasData;
   }
 
   // Thank-you note with the Ko-fi link after a win (a report, move-in pack or tax summary made).
@@ -780,7 +795,7 @@
     return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(String(locked.iv)) }, key, unb64(String(locked.data))));
   }
 
-  const RentUKLib = { isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  const RentUKLib = { isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, mtdTotals, buildXlsx, crc32, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 

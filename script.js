@@ -96,9 +96,9 @@ document.addEventListener('DOMContentLoaded', function() {
     loadLocalData();
     loadMainUI();
     if (isDemo) { showDemoBanner(); render(); }
-    else if (params.has('setup') && !properties.length) showSetupWizard();
+    else if (params.has('setup') && !properties.length) { autoInit(); showSetupWizard(); }
     else if (storageMissing) { showStorageBanner(); showCustomAlert('This browser is blocking storage, so nothing you enter will be kept after you close the page. Try a normal (not private) window.', 'Storage unavailable'); }
-    else setTimeout(maybeRemindBackup, 1500);
+    else autoInit().finally(() => setTimeout(maybeRemindBackup, 1500));
   }
 
   // ---- App shell: one screen at a time, no scrolling. Bottom tabs, tiles, sheets and Next/Back pages. ----
@@ -1239,11 +1239,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function dataSheet() {
     openSheet('Your data', `
-      <p class="sheet-lead">${ICON.lock}<span>Everything is stored only in this browser on this device. We never see it, so we can’t recover it. Deleting the app or clearing browser data deletes it too. Keep a backup somewhere safe, such as iCloud or Google Drive.</span></p>
+      <p class="sheet-lead">${ICON.lock}<span>Everything is stored only in this browser on this device. There’s no account and no copy anywhere else, so we can’t recover it. <strong>If you delete the app, clear your browser data or lose your phone, your data is gone</strong> unless you’ve saved a backup. Keep one somewhere safe, such as iCloud or Google Drive.</span></p>
       ${isDemo ? '' : `<p class="fine">${metaGet(BACKUP_AT) ? 'Last backup: ' + new Date(metaGet(BACKUP_AT)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'No backup saved yet.'}</p>`}
       <div class="stack">
         <button class="btn" id="g-export">${ICON.down}Save backup to phone or cloud</button>
         <button class="link-btn" id="g-lock">${ICON.lock}Save it with a password instead (optional)</button>
+        ${autoBackupHtml()}
         ${!isDemo && documents.length ? `<button class="link-btn" id="g-docs">${ICON.doc}Save all documents too (${documents.length}), as the backup leaves them out</button>` : ''}
         <label class="btn btn-ghost">${ICON.up}Restore from a backup<input type="file" id="g-import" accept="application/json,.json" hidden></label>
         <button class="link-btn" id="g-how">How do I restore?</button>
@@ -1251,6 +1252,10 @@ document.addEventListener('DOMContentLoaded', function() {
       </div>`, s => {
       s.querySelector('#g-export').onclick = () => exportData();
       s.querySelector('#g-lock').onclick = lockedBackupSheet;
+      const on = (id, fn) => { const b = s.querySelector(id); if (b) b.onclick = fn; };
+      on('#g-auto', turnOnAutoBackup);
+      on('#g-auto-off', turnOffAutoBackup);
+      on('#g-auto-resume', () => { closeSheet(); resumeAutoBackup(); });
       const docsBtn = s.querySelector('#g-docs');
       if (docsBtn) docsBtn.onclick = () => saveAllDocuments(docsBtn);
       s.querySelector('#g-import').onchange = ev => { closeSheet(); importData(ev); };
@@ -1580,16 +1585,16 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
-  // Plain-English privacy notice (updated 20 Dec 2026). Keep in step with PRIVACY.md.
+  // Plain-English privacy notice (updated 21 Dec 2026). Keep in step with PRIVACY.md.
   function privacySheet() {
     openSheet('Privacy notice', `
-      <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it. Backups, reports and exports are made only when you choose, and you can protect a backup file with a password that never leaves your device. Backups list your documents but not the files themselves: use “Save all documents” for those. Reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
+      <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it, and there’s no account, so there is no copy anywhere else: if you delete the app, clear your browser data or lose the device, the data is gone unless you saved a backup. Backups, reports and exports are made only when you choose. On a computer with Chrome or Edge you can turn on automatic backup: it writes the same backup file after each change, only to a file you pick, on your device (if that file is in a cloud-drive folder, your cloud service copies it as usual; RentUK sends nothing). You can protect a backup file with a password that never leaves your device. Backups list your documents but not the files themselves: use “Save all documents” for those. Reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
       <p class="story"><strong>No tracking.</strong> No accounts, cookies, adverts or trackers, and no analytics code in the app. The browser’s own storage is used only to make the app work. The app’s pages are delivered by GitHub and Cloudflare. Like any website host, they handle your internet (IP) address to send you the pages. Cloudflare counts visits on its own servers and shows us totals only, such as how many visits the site had. We cannot see who visited, and nothing you enter in the app is sent.</p>
       <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat.</p>
       <p class="story"><strong>If you support RentUK.</strong> Payments go through Ko-fi, which handles your card details; we never see them. Ko-fi shares the name and email you give it with us, and we use them only to say thank you and to reply.</p>
       <p class="story"><strong>If you email us.</strong> Your message goes to contact@bimuti.com and is forwarded by Cloudflare Email Routing, so no personal inbox is shown. We use your email address and message only to reply, and delete them if you ask.</p>
       <p class="story"><strong>Questions or requests.</strong> Use “Email us” under Menu → Feedback.</p>
-      <p class="fine">Last updated 20 December 2026.</p>`);
+      <p class="fine">Last updated 21 December 2026.</p>`);
   }
 
   function taxInfoSheet() {
@@ -1780,14 +1785,17 @@ document.addEventListener('DOMContentLoaded', function() {
   // Save data (this device only)
   function saveData() {
     saveLocalData();
+    scheduleAutoBackup();
     setTimeout(maybeRemindBackup, 600);
   }
 
   // Export data functionality
   // Save a backup file. Phones (iPhone especially) ignore download links, so they get the share sheet
   // ("Save to Files", email, AirDrop); computers get a normal download.
+  // The backup file's contents. Automatic backup writes exactly the same JSON.
+  const backupJson = () => JSON.stringify({ expenses, properties, currentPropertyId, reminders, aobReminders, payments, issues, documents }, null, 2);
   async function exportData(password) {
-    let dataStr = JSON.stringify({ expenses, properties, currentPropertyId, reminders, aobReminders, payments, issues, documents }, null, 2);
+    let dataStr = backupJson();
     if (typeof password === 'string' && password) {
       try { dataStr = await RentUKLib.lockBackup(dataStr, password); }
       catch (e) { showCustomAlert('This browser could not protect the backup with a password, so nothing was saved. Save a normal backup instead.', 'Backup not saved'); return; }
@@ -1815,7 +1823,8 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   // Gentle backup reminder. We never hold anyone's data, so a backup file is the only way back
-  // if the app or browser data is deleted. Shown after the first property, then monthly.
+  // if the app or browser data is deleted. Shown after the first property, then weekly
+  // (not while automatic backup to a file is on and working).
   const BACKUP_AT = 'rentukLastBackup', BACKUP_SNOOZE = 'rentukBackupSnooze';
   const metaGet = k => { try { return Number(localStorage.getItem(k)) || 0; } catch (e) { return 0; } };
   const metaSet = (k, v) => { try { localStorage.setItem(k, String(v)); } catch (e) { /* not essential */ } };
@@ -1837,15 +1846,124 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function maybeRemindBackup() {
     if (isDemo || !window.RentUKPwa || document.getElementById('backup-nudge') || document.getElementById('pwa-install')) return;
-    if (!window.RentUKLib.backupDue(Date.now(), worthBackingUp(), metaGet(BACKUP_AT), metaGet(BACKUP_SNOOZE))) return;
+    if (!window.RentUKLib.backupDue(Date.now(), worthBackingUp(), metaGet(BACKUP_AT), metaGet(BACKUP_SNOOZE), auto.state === 'on' && auto.ok)) return;
     const ever = metaGet(BACKUP_AT) > 0;
     window.RentUKPwa.showBar('backup-nudge',
-      ever ? 'Time for a fresh backup. We can’t recover your data for you.' : 'Save a backup. We can’t recover your data for you.',
+      ever ? 'Time for a fresh backup. Deleting the app deletes your data.' : 'Save a backup. Deleting the app deletes your data.',
       'Back up', bar => { bar.remove(); render(); exportData(); });
     const close = document.querySelector('#backup-nudge .pwa-close');
     if (close) { close.setAttribute('aria-label', 'Remind me later'); close.addEventListener('click', () => { metaSet(BACKUP_SNOOZE, Date.now()); render(); }); }
     // One prompt at a time: Home's "Add to your home screen" card waits while this bar is showing.
     render();
+  }
+
+  // ---- Automatic backup to a file (computers with Chrome or Edge only) ----
+  // The landlord picks a file once (ideally in an iCloud Drive, OneDrive, Dropbox or Google Drive folder, so it also
+  // gets a cloud copy). After each save, the same JSON as "Save backup" is written to that file, on this device.
+  // Nothing is sent anywhere by RentUK. The file handle is kept in this browser's file storage (IndexedDB).
+  // Documents are not included, the same as normal backups.
+  const AUTO_KEY = 'setting:auto-backup', AUTO_AT = 'rentukAutoBackupAt';
+  const auto = { state: 'unsupported', handle: null, ok: true, timer: 0, asked: false, writing: null };
+  const autoSupported = () => !isDemo && !storageMissing && typeof window.showSaveFilePicker === 'function' && !!window.RentUKFiles;
+  async function autoPermission(handle, ask) {
+    try {
+      const opts = { mode: 'readwrite' };
+      const now = await handle.queryPermission(opts);
+      if (now === 'granted' || !ask) return now;
+      return await handle.requestPermission(opts);
+    } catch (e) { return 'denied'; }
+  }
+  async function autoInit() {
+    if (!autoSupported()) return;
+    let handle = null;
+    try { handle = await window.RentUKFiles.get(AUTO_KEY); } catch (e) { /* no file storage */ }
+    if (!handle || typeof handle.createWritable !== 'function') handle = null;
+    auto.handle = handle;
+    auto.state = RentUKLib.autoBackupState(true, !!handle, handle ? await autoPermission(handle, false) : '');
+    if (auto.state === 'paused') showAutoResume();
+  }
+  // One small bar per session at most, and only after a tap does the browser ask again.
+  function showAutoResume() {
+    if (auto.asked || !window.RentUKPwa || document.getElementById('auto-resume')) return;
+    auto.asked = true;
+    const nudge = document.getElementById('backup-nudge');
+    if (nudge) nudge.remove();
+    window.RentUKPwa.showBar('auto-resume', 'Auto-backup is paused.', 'Resume automatic backup', bar => { bar.remove(); resumeAutoBackup(); });
+    render();
+  }
+  async function resumeAutoBackup() {
+    if (!auto.handle) return;
+    const p = await autoPermission(auto.handle, true);
+    auto.state = RentUKLib.autoBackupState(true, true, p);
+    render();
+    if (auto.state === 'on') await writeAutoBackup();
+    else showCustomAlert('Automatic backup is still paused. You can resume it or turn it off in Menu → Your data.', 'Not resumed');
+  }
+  function scheduleAutoBackup() {
+    if (auto.state !== 'on') return;
+    clearTimeout(auto.timer);
+    auto.timer = setTimeout(writeAutoBackup, 2000);
+  }
+  async function writeAutoBackup() {
+    clearTimeout(auto.timer);
+    if (!RentUKLib.autoBackupShouldWrite(auto.state, properties.length > 0) || !auto.handle) return false;
+    if (auto.writing) await auto.writing.catch(() => {});
+    const job = (async () => {
+      const w = await auto.handle.createWritable();
+      await w.write(backupJson());
+      await w.close();
+    })();
+    auto.writing = job;
+    try {
+      await job;
+      auto.ok = true;
+      metaSet(AUTO_AT, Date.now());
+      rememberBackup();
+      return true;
+    } catch (e) {
+      auto.ok = false;
+      // Permission can lapse (browser restarted, file moved). Offer one tap to resume; never nag twice.
+      const p = await autoPermission(auto.handle, false);
+      if (p !== 'granted') { auto.state = 'paused'; showAutoResume(); }
+      return false;
+    } finally { if (auto.writing === job) auto.writing = null; }
+  }
+  async function turnOnAutoBackup() {
+    let handle;
+    try {
+      handle = await window.showSaveFilePicker({ suggestedName: 'RentUK auto-backup.json', types: [{ description: 'RentUK backup', accept: { 'application/json': ['.json'] } }] });
+    } catch (e) { if (e && e.name !== 'AbortError') showCustomAlert('This browser could not set up automatic backup. Use “Save backup” instead.', 'Not set up'); return; }
+    try { await window.RentUKFiles.put(AUTO_KEY, handle); }
+    catch (e) { showCustomAlert('This browser could not remember the backup file, so automatic backup is off. Use “Save backup” instead.', 'Not set up'); return; }
+    auto.handle = handle; auto.state = 'on'; auto.ok = true;
+    const resume = document.getElementById('auto-resume');
+    if (resume) resume.remove();
+    const saved = await writeAutoBackup();
+    dataSheet();
+    if (!saved && properties.length) showCustomAlert('RentUK could not write to that file. Pick another file or use “Save backup” instead.', 'Backup not saved');
+  }
+  async function turnOffAutoBackup() {
+    clearTimeout(auto.timer);
+    auto.handle = null; auto.state = 'off'; auto.ok = true;
+    try { await window.RentUKFiles.remove(AUTO_KEY); } catch (e) { /* forgotten on next start anyway if storage fails */ }
+    const resume = document.getElementById('auto-resume');
+    if (resume) resume.remove();
+    dataSheet();
+  }
+  // The Your data lines for automatic backup ('' where the browser can't do it).
+  function autoBackupHtml() {
+    if (auto.state === 'unsupported') return '';
+    const name = auto.handle ? esc(auto.handle.name) : '';
+    const at = metaGet(AUTO_AT);
+    const when = at ? new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'not yet';
+    if (auto.state === 'off') return `<button class="btn btn-ghost" id="g-auto">${ICON.down}Back up automatically to a file</button>
+        <p class="fine">Pick a file, ideally in your iCloud Drive, OneDrive, Dropbox or Google Drive folder, so it also gets a cloud copy. RentUK updates it on this computer after each change. Documents aren’t included.</p>`;
+    const status = auto.state === 'on' && auto.ok
+      ? `Auto-backup on: ${name}, last saved ${when}.`
+      : `Auto-backup paused: ${name}. Last saved ${when}.`;
+    return `<p class="fine" id="g-auto-status">${status} Documents aren’t included.</p>
+        ${auto.state === 'on' && auto.ok ? '' : `<button class="btn btn-ghost" id="g-auto-resume">Resume automatic backup</button>`}
+        <button class="link-btn" id="g-auto-off">Turn off automatic backup</button>`;
   }
 
   function applyImport(result) {
@@ -2334,7 +2452,7 @@ document.addEventListener('DOMContentLoaded', function() {
           <select id="wz-nation">${Object.entries(RentUKLib.NATIONS).map(([k, label]) => `<option value="${k}" ${k === answers.nation ? 'selected' : ''}>${label}</option>`).join('')}</select>
           <label class="wizard-label" for="wz-rent">Monthly rent (optional)</label>
           <input id="wz-rent" type="number" min="0" step="1" placeholder="£" value="${esc(answers.rent)}">
-          <p class="wizard-hint wizard-lock">${ICON.lock}Stays on this device. No account, no sign-up.</p>
+          <p class="wizard-hint wizard-lock">${ICON.lock}No account: delete the app and your data goes too. Back up.</p>
           ${window.RentUKPwa && window.RentUKPwa.iosInBrowser && window.RentUKPwa.iosInBrowser() ? `<p class="wizard-hint">On iPhone, <button class="link-btn inline" data-action="wz-add-home">add RentUK to your home screen</button> first and set up there: what you enter in Safari stays in Safari and doesn’t move into the home-screen app.</p>` : ''}
           <p class="wizard-hint"><a href="?demo" class="demo-link">Just looking? Try the demo first →</a></p>`, 'Next →');
       } else if (step === 1) {
@@ -2506,6 +2624,8 @@ document.addEventListener('DOMContentLoaded', function() {
     overlay.querySelector('#delete-cancel').onclick = () => overlay.remove();
     go.onclick = async () => {
       go.disabled = true;
+      // Stop automatic backup first, so an empty app never overwrites the landlord's backup file.
+      clearTimeout(auto.timer); auto.state = 'off'; auto.handle = null;
       const result = RentUKLib.clearAll(store);
       // Wait for the stored documents to be deleted before reloading (a reload can cut the delete short). Give up after 5 seconds.
       let filesGone = true;
