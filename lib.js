@@ -711,7 +711,7 @@
   }
 
   // Every key RentUK keeps in this browser. Other apps on the same site keep their own keys, so only these are cleared.
-  const DATA_KEYS = ['expenses', 'properties', 'reminders', 'aobReminders', 'payments', 'issues', 'documents', 'currentPropertyId', 'rentukInstallHintDismissed', 'rentukLastBackup', 'rentukBackupSnooze'];
+  const DATA_KEYS = ['expenses', 'properties', 'reminders', 'aobReminders', 'payments', 'issues', 'documents', 'currentPropertyId', 'rentukInstallHintDismissed', 'rentukLastBackup', 'rentukBackupSnooze', 'rentukThanksAt'];
 
   // Remove all RentUK keys; returns { ok } instead of throwing when storage is blocked.
   function clearAll(storage, keys = DATA_KEYS) {
@@ -748,6 +748,12 @@
     return !lastBackup || now - lastBackup >= 30 * DAY_MS;
   }
 
+  // Thank-you note with the Ko-fi link after a win (a report, move-in pack or tax summary made).
+  // At most once a week, so it never nags. 0 means never shown.
+  function thanksDue(now, lastShown) {
+    return !lastShown || now - lastShown >= 7 * DAY_MS;
+  }
+
   // ---- Optional password on a backup file (off by default) ----
   // AES-256-GCM, key from the password with PBKDF2-SHA-256. Done on the device with the browser's own Web Crypto;
   // the password is never stored or sent anywhere. A forgotten password cannot be recovered by anyone.
@@ -774,7 +780,7 @@
     return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(String(locked.iv)) }, key, unb64(String(locked.data))));
   }
 
-  const RentUKLib = { isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  const RentUKLib = { isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, mtdTotals, buildXlsx, crc32, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 

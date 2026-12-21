@@ -1331,6 +1331,8 @@ document.addEventListener('DOMContentLoaded', function() {
   // "Support privately": the owner's personal Ko-fi page (supporter chooses the amount).
   // Leave empty and the button stays hidden, so it never leads nowhere.
   const SUPPORT_URL = 'https://ko-fi.com/drasta_uk';
+  // One short question, answered in the user's own mail app. Nothing is sent unless they send it.
+  const ONE_THING_MAIL = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent('One thing about RentUK')}&body=${encodeURIComponent('What nearly stopped you using RentUK, or what would you add?\n\n')}`;
 
   // Tax-year summary page: recorded figures only, no personal details.
   // Which tax year? Only asks when an earlier year has recorded rent or costs; otherwise uses this one.
@@ -1414,8 +1416,9 @@ document.addEventListener('DOMContentLoaded', function() {
       <div class="stack">
         <button class="btn" id="f-up">${ICON.thumb}It’s helping</button>
         <button class="btn btn-ghost thumb-down" id="f-down">${ICON.thumb}Something’s not right</button>
-        <a class="btn btn-ghost" href="mailto:${FEEDBACK_EMAIL}?subject=RentUK%20feedback">${ICON.mail}Email us</a>
+        <a class="btn btn-ghost" href="${ONE_THING_MAIL}">${ICON.mail}Email us</a>
       </div>
+      <p class="story">One question helps most: what nearly stopped you using RentUK?</p>
       <p class="fine">Nothing is sent unless you choose to email us. Emails open in your own mail app, and your property data is never included.</p>`, s => {
       s.querySelector('#f-up').onclick = () => showCustomAlert('Thank you. That means a lot.', 'Thanks');
       s.querySelector('#f-down').onclick = () => showCustomAlert('Sorry about that. Please tap “Email us” and tell us what went wrong. Your data is never included.', 'Help us fix it');
@@ -2158,6 +2161,22 @@ document.addEventListener('DOMContentLoaded', function() {
     .pv-doc tr.s-expired td:nth-child(2), .pv-doc tr.s-action td:nth-child(2), .pv-doc tr.s-missing td:nth-child(2) { color: #b91c1c; font-weight: 600; }
     .pv-doc tr.s-soon td:nth-child(2), .pv-doc tr.s-unverified td:nth-child(2) { color: #b45309; font-weight: 600; } .pv-doc tr.s-ok td:nth-child(2) { color: #047857; }
     .pv-doc .meta { color: #555; margin-top: 2px; } .pv-doc .note { color: #555; font-size: 12px; margin-top: 24px; }`;
+  // A quiet thank-you under a finished document: the moment someone has just been helped.
+  // Never in the demo, never more than once a week, never a pop-up. Screen only (hidden when printing).
+  const THANKS_AT = 'rentukThanksAt';
+  function thanksCard() {
+    if (isDemo || !SUPPORT_URL || !RentUKLib.thanksDue(Date.now(), metaGet(THANKS_AT))) return '';
+    metaSet(THANKS_AT, Date.now());
+    return `<div class="pv-thanks">
+      <p class="sheet-lead">${ICON.heart}<span><strong>Done.</strong> RentUK is free and built by one person. If it saved you time, you can support it on Ko-fi.</span></p>
+      <div class="pv-thanks-row">
+        <a class="btn" href="${esc(SUPPORT_URL)}" target="_blank" rel="noopener noreferrer">${ICON.heart}Support RentUK</a>
+        <a class="btn btn-ghost" href="${ONE_THING_MAIL}">${ICON.mail}Tell me one thing</a>
+      </div>
+      <p class="fine">Optional. RentUK stays free either way.</p>
+    </div>`;
+  }
+
   function showPrintView(title, body) {
     const old = document.getElementById('print-view'); if (old) old.remove();
     const v = document.createElement('div');
@@ -2171,6 +2190,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <button class="btn" id="pv-print">${ICON.down}Print</button>
       </div>
       <div class="pv-scroll"><div class="pv-doc">${body}</div>
+        ${thanksCard()}
         <div class="pv-end"><button class="btn btn-big" id="pv-back2">${ICON.back}Back to RentUK</button></div></div>`;
     document.body.appendChild(v);
     document.body.classList.add('printing-view');

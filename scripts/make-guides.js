@@ -90,6 +90,7 @@ ${body}
 <h2>Keep these dates in one calm place</h2>
 <p>RentUK is a free app for UK landlords. It tracks these checks, your rent and your repairs, and reminds you before anything runs out. Your property data stays on your own phone: no account, no tracking.</p>
 <p><a class="btn" href="../?demo">Take a look</a> <a class="quiet" href="../?setup">or set up my property</a></p>
+<p class="fine">Free for everyone, built by one person. If this guide helped, you can <a href="https://ko-fi.com/drasta_uk" rel="noopener">support RentUK on Ko-fi</a>.</p>
 </section>
 <p class="fine">Checked against official sources on <time datetime="${isoDate(VERIFIED)}">${esc(VERIFIED)}</time>. This is a simplified guide, not legal advice. Rules change often: read the official page linked under each item before you act, and get advice if you are unsure.</p>
 </main>

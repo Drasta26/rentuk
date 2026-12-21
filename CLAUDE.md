@@ -176,3 +176,8 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Guides (generated, `node scripts/make-guides.js`): titles under 65 characters, descriptions 70-170, og:url, Twitter card, Article + BreadcrumbList JSON-LD with `dateModified` from `VERIFIED`, footer links to every nation. The only script tag allowed on guide pages is JSON-LD (test enforces it). Guide CSP allows `connect-src 'self'` only so Lighthouse can read robots.txt.
 - Menu → Helpful resources lists the four RentUK checklists first. `404.html` (noindex) links to the app and guides. Update `sitemap.xml` lastmod when pages change.
 - After merge: submit or re-submit the sitemap in Google Search Console (the site is verified by the `google…html` file) and, optionally, Bing Webmaster Tools.
+
+## Ko-fi at grateful moments (21 Dec 2026, version 2026-12-21.5; owner: "go" on the launch plan)
+- After a report, move-in pack or tax summary opens, a small thank-you card under the document offers "Support RentUK" (Ko-fi) and "Tell me one thing" (prefilled email). Screen only, hidden when printing; never in demo; at most once a week (`thanksDue`, key `rentukThanksAt`, cleared by Delete all). Never a pop-up, never on first visit.
+- Menu → Feedback: "Email us" now opens a prefilled email asking "What nearly stopped you using RentUK, or what would you add?". Label unchanged, so the relay prompt and privacy notices still match.
+- Guide pages: one quiet Ko-fi line in the call-to-action box.
