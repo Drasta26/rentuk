@@ -157,6 +157,33 @@ await step('Tax is free for everyone: the tax summary opens with no unlock', asy
   await t.ctx.close();
 });
 
+await step('a cost from last tax year can be summarised for that year, by SA105 box', async () => {
+  const t = await open('index.html?setup');
+  await t.page.fill('#wz-name', 'Past house');
+  for (let i = 0; i < 4; i++) { await t.page.click('.wizard-next'); await t.page.waitForTimeout(200); }
+  await t.page.waitForTimeout(800);
+  await tab(t.page, 'Money');
+  await t.page.click('[data-money="expenses"]');
+  await t.page.click('[data-action="add-expense"]');
+  await t.page.fill('#x-desc', 'Letting agent');
+  await t.page.fill('#x-amount', '120');
+  await t.page.fill('#x-date', '2025-09-01');
+  await t.page.click('[data-cat="fees"]');
+  await t.page.click('#x-save');
+  await t.page.waitForTimeout(300);
+  await t.page.click('[data-money="tax"]');
+  await t.page.click('[data-action="tax-summary"]');
+  assert.equal(await t.page.locator('[data-year]').count(), 2, 'this year and last year offered');
+  await t.page.click('[data-year="2025"]');
+  const doc = await t.page.locator('.pv-doc').innerText();
+  assert.match(doc, /tax year 2025\/26/);
+  assert.match(doc, /Box 27: Legal, management and other professional fees\s+£120\.00/);
+  assert.doesNotMatch(doc, /Full-year estimate/);
+  assert.deepEqual(t.problems, []);
+  assert.deepEqual(t.outside, []);
+  await t.ctx.close();
+});
+
 await step('chat sends only the question and the nation', async () => {
   const t = await open('index.html?demo');
   await tab(t.page, 'Ask');
