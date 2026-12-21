@@ -193,3 +193,7 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Your data shows "Auto-backup on: [file], last saved [time]" or "paused" with Resume, plus "Turn off automatic backup". Documents are not included (same as normal backups); the sheet says so.
 - Logic in `lib.js`: `autoBackupState`, `autoBackupShouldWrite`. `backupDue` is now weekly (`BACKUP_EVERY_DAYS = 7`, was 30), keeps the 7-day "Later" snooze and the `worthBackingUp()` wait, and takes a 5th argument: no reminder while auto-backup is on and working. Phones keep the one-tap "Back up" (share sheet).
 - Tests: `tests/auto-backup.test.js`; e2e uses a real Origin Private File System handle in place of the picker (the real picker needs a person). Not tested in a real Chrome/Edge picker with a real cloud-drive folder.
+
+## Bimuti link and llms.txt (21 Dec 2026, version 2026-12-21.7; owner asked from the Bimuti SEO thread)
+- `llms.txt` at the root: plain summary for AI search tools. Keep it in step with the app's promises.
+- Link back to https://bimuti.com/ (owner: not visible on the app itself) in the static fallback in `index.html`, and the guide footers (`make-guides.js`). JSON-LD Organization has `parentOrganization` Bimuti.
