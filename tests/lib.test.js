@@ -406,3 +406,12 @@ test('taxSummary adds up recorded rent and costs by category inside the tax year
   assert.equal(s.net, 1299.5);
   assert.equal(s.allowanceBetter, true);
 });
+
+test('thanksDue: first time yes, then at most once a week', () => {
+  const { thanksDue, DATA_KEYS } = require('../lib.js');
+  const now = Date.UTC(2026, 11, 21);
+  assert.equal(thanksDue(now, 0), true);
+  assert.equal(thanksDue(now, now - 6 * 86400000), false);
+  assert.equal(thanksDue(now, now - 7 * 86400000), true);
+  assert.ok(DATA_KEYS.includes('rentukThanksAt'), 'Delete all clears it');
+});

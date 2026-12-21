@@ -1034,3 +1034,10 @@ html::before {
   .home-add { padding-top: 8px; padding-bottom: 8px; }
   .home-add-text small { display: none; }
 }
+
+/* Thank-you under a finished document, with the optional Ko-fi link (21 Dec 2026). Screen only. */
+#print-view .pv-thanks { max-width: 820px; margin: 0 auto; padding: 16px; border-top: 1px solid var(--glass-line); }
+#print-view .pv-thanks .sheet-lead svg { color: #e11d48; flex-shrink: 0; }
+#print-view .pv-thanks-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 8px; }
+#print-view .pv-thanks-row .btn { flex: 1 1 220px; }
+@media print { body.printing-view #print-view .pv-thanks { display: none; } }
