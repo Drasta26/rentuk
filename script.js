@@ -51,8 +51,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // Get current property
   function getCurrentProperty() {
-    return properties.find(p => p.id === currentPropertyId) || (properties.length > 0 ? properties[0] : null);
+    return properties.find(p => p.id === currentPropertyId) || activeProperties()[0] || properties[0] || null;
   }
+  // Properties still being let. Sold or no-longer-let ones (`letEnded`) keep their records for tax but ask for nothing.
+  function activeProperties() { return properties.filter(p => !p.letEnded); }
 
   // Set current property
   function setCurrentProperty(propertyId) {
@@ -198,25 +200,20 @@ document.addEventListener('DOMContentLoaded', function() {
     document.querySelector('.prop-chip').hidden = !p;
     document.querySelector('.menu-btn').hidden = !p;
     main.className = 'screen screen-' + (p ? screen : 'welcome');
-    // Lists start optimistic (extra rows), then the fit check below trims them to exactly what fits.
-    main.innerHTML = p ? SCREENS[screen](p, main.clientHeight + 240) : welcomeScreen();
-    // No scrolling: if the screen still overflows (bigger text, small phone), page lists with fewer rows.
+    // Draw a list with every row first, measure, then page it by a number of rows that fits on every page.
+    allRows = true;
+    main.innerHTML = p ? SCREENS[screen](p) : welcomeScreen();
+    allRows = false;
     // Measured with animations paused, because entrance animations shift content while they run.
-    if (p) {
+    const list = p && main.querySelector('[data-list]');
+    if (list) {
+      const scrolled = main.scrollTop;
+      main.scrollTop = 0; // positions are measured from the top
       main.classList.add('measuring');
-      let h = main.clientHeight + 240;
-      for (let i = 0; i < 8 && main.scrollHeight > main.clientHeight + 1 && main.querySelector('.pager, .list'); i++) {
-        h -= (main.scrollHeight - main.clientHeight) + 4;
-        main.innerHTML = SCREENS[screen](p, h);
-      }
-      // Then the other way: if a paged list leaves a gap at the bottom, add rows while they still fit.
-      for (let i = 0; i < 4 && main.querySelector('.pager'); i++) {
-        const before = main.innerHTML, pagesBefore = { ...pageAt };
-        main.innerHTML = SCREENS[screen](p, h + 40);
-        if (main.scrollHeight > main.clientHeight + 1) { main.innerHTML = before; Object.assign(pageAt, pagesBefore); break; }
-        h += 40;
-      }
+      fitList(main, list);
+      main.innerHTML = SCREENS[screen](p);
       main.classList.remove('measuring');
+      main.scrollTop = scrolled;
     }
     document.querySelectorAll('.tabbar button').forEach(b => {
       const on = b.dataset.tab === screen;
@@ -227,20 +224,52 @@ document.addEventListener('DOMContentLoaded', function() {
     if (animate) animateScores(main);
   }
 
-  // How many rows fit in the space left, so lists page instead of scroll.
-  function pager(key, items, height, reserved, rowH, renderRow) {
-    const per = Math.max(1, Math.floor((height - reserved) / rowH));
-    const pages = Math.max(1, Math.ceil(items.length / per));
-    const at = Math.min(pageAt[key] || 0, pages - 1);
-    pageAt[key] = at;
+  // Lists page instead of scroll. Every page of a list has the same number of rows, so Next and Back can never skip one.
+  const pageSize = {}; // rows per page for each list, set by fitList()
+  let allRows = false; // true only while render() draws every row to measure them
+  function fitList(main, list) {
+    const key = list.dataset.list, nav = main.querySelector('.pager');
+    const rows = [...list.children].map(el => { const b = el.getBoundingClientRect(); return { top: b.top, bottom: b.bottom }; });
+    const n = rows.length;
+    const span = (from, to) => rows[Math.min(to, n) - 1].bottom - rows[from].top;
+    const box = main.getBoundingClientRect(), style = getComputedStyle(main);
+    const floor = box.bottom - parseFloat(style.paddingBottom); // the lowest point clear of the tab bar
+    const inFlow = [...main.children].filter(el => getComputedStyle(el).position !== 'fixed');
+    const bottom = Math.max(...inFlow.map(el => el.getBoundingClientRect().bottom));
+    // Next sits on the right, so it must also end above the floating + button.
+    const fab = main.querySelector('.fab');
+    const navEnd = nav.getBoundingClientRect().bottom;
+    const toNav = Math.min(floor, fab ? fab.getBoundingClientRect().top - 8 : Infinity) - navEnd + span(0, n);
+    const toEnd = Math.min(toNav, floor - bottom + span(0, n));
+    const navHeight = nav.getBoundingClientRect().height + (parseFloat(style.rowGap) || 0);
+    const rowsThatFit = free => {
+      if (span(0, n) <= free + navHeight) return n;
+      const fits = size => { for (let i = 0; i < n; i += size) if (span(i, i + size) > free) return false; return true; };
+      let size = Math.max(1, n - 1);
+      while (size > 1 && !fits(size)) size--;
+      return size;
+    };
+    // Fit the whole screen. If that leaves only a row or two, let the notes under Back and Next scroll instead.
+    let per = rowsThatFit(toEnd);
+    if (per < 4) per = rowsThatFit(toNav);
+    // If the page size changed (a turned phone, bigger text), stay on the page holding the row that was at the top.
+    if (pageSize[key] && pageSize[key] !== per) pageAt[key] = Math.floor((pageAt[key] || 0) * pageSize[key] / per);
+    pageSize[key] = per;
+  }
+  function pager(key, items, renderRow) {
+    const per = allRows ? items.length : pageSize[key];
+    const pages = Math.ceil(items.length / per);
+    const at = allRows ? 0 : Math.min(pageAt[key] || 0, pages - 1);
+    if (!allRows) pageAt[key] = at;
     const rows = items.slice(at * per, at * per + per).map(renderRow).join('');
-    const nav = pages > 1 ? `
+    const nav = pages > 1 || allRows ? `
       <div class="pager">
         <button class="pager-btn" data-page="${key}" data-dir="-1" ${at === 0 ? 'disabled' : ''}>${ICON.back}Back</button>
-        <span class="pager-dots" aria-label="Page ${at + 1} of ${pages}">${Array.from({ length: pages }, (_, i) => `<i class="${i === at ? 'on' : ''}"></i>`).join('')}</span>
+        ${pages > 10 ? `<span class="pager-count">Page ${at + 1} of ${pages}</span>`
+          : `<span class="pager-dots" aria-label="Page ${at + 1} of ${pages}">${Array.from({ length: pages }, (_, i) => `<i class="${i === at ? 'on' : ''}"></i>`).join('')}</span>`}
         <button class="pager-btn" data-page="${key}" data-dir="1" ${at === pages - 1 ? 'disabled' : ''}>Next${ICON.chevron}</button>
       </div>` : '';
-    return `<div class="list">${rows}</div>${nav}`;
+    return `<div class="list" data-list="${key}">${rows}</div>${nav}`;
   }
 
   const daysFrom = iso => Math.round((new Date(iso + 'T00:00:00Z') - new Date(todayIso() + 'T00:00:00Z')) / 86400000);
@@ -274,6 +303,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const checksFor = (p, today) => RentUKLib.complianceScore(p && p.compliance, today || todayIso(), RentUKLib.nationOf(p));
   const nationName = p => RentUKLib.NATIONS[RentUKLib.nationOf(p)];
   const ledgerFor = p => RentUKLib.rentLedger(p && p.tenant, payments, p && p.id, todayIso());
+  const pastArrearsFor = p => RentUKLib.pastArrears(p, payments, todayIso());
   // One line about rent for a property: paid up, overdue, in credit or not tracked.
   function rentState(p) {
     const t = p && p.tenant;
@@ -290,6 +320,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const out = [], today = todayIso(), many = !!showName;
     const where = txt => many ? `${p.name} · ${txt}` : txt;
     const add = (rank, tone, title, text, nav) => out.push({ rank, tone, title, text: where(text), propId: p.id, ...nav });
+    pastArrearsFor(p).forEach(({ tenant, ledger }) =>
+      add(1, 'bad', `Former tenant owes ${money2(ledger.arrears)}`, tenant.name || `left ${ukDate(tenant.endedOn)}`, { act: 'past-rent' }));
+    if (p.letEnded) return out; // no longer let: only unpaid rent still matters
     const rs = rentState(p);
     if (rs.tone === 'bad') add(0, 'bad', `Rent overdue · ${rs.amount}`, `unpaid since ${ukDate(rs.L.oldestUnpaid)}`, { act: 'rent' });
     RentUKLib.sortIssues(issues.filter(i => i.propertyId === p.id && i.status !== 'done' && i.priority === 'urgent'))
@@ -338,6 +371,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="land-group land-cta">
         <a class="btn btn-big land-go" href="?demo">Take a look${ICON.chevron}</a>
         <button class="link-btn land-setup" data-action="setup">or set up my property</button>
+        <button class="link-btn land-restore" data-action="restore">Restore a backup</button>
         </div>
         <div class="land-group">
         <p class="privacy-line">Free for everyone · No adverts</p>
@@ -367,11 +401,11 @@ document.addEventListener('DOMContentLoaded', function() {
         </div>`;;
 
   const SCREENS = {
-    home(p, h) {
+    home(p) {
       // Calm by design: the single most important thing, a quiet summary, and everything else one tap away.
-      const many = properties.length > 1;
-      const scope = many ? properties : [p];
-      const items = scope.flatMap(q => attentionFor(q, many)).sort((x, y) => x.rank - y.rank);
+      const scope = activeProperties().length ? activeProperties() : [p];
+      const many = scope.length > 1;
+      const items = properties.flatMap(q => attentionFor(q, properties.length > 1)).sort((x, y) => x.rank - y.rank);
       const today = todayIso(), monthStart = today.slice(0, 8) + '01';
       let due = 0, got = 0, open = 0, upToDate = 0;
       scope.forEach(q => {
@@ -392,7 +426,7 @@ document.addEventListener('DOMContentLoaded', function() {
       if (homeList && items.length > 1) return `
         <div class="list-top"><button class="back-btn" data-action="home-back">${ICON.back}Home</button>
           <h2>Everything to do <span>${items.length}</span></h2></div>
-        ${pager('attn', items, h, 190, 74, row)}`;
+        ${pager('attn', items, row)}`;
       const top = items[0];
       const n = items.length;
       return `
@@ -416,7 +450,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <p class="privacy-line tagline-line">${ICON.lock}<span>Your app. Your data. Your choice.</span></p>`;
     },
 
-    checks(p, h) {
+    checks(p) {
       const r = checksFor(p);
       const legal = r.items.filter(i => i.legal && i.status !== 'na');
       const done = legal.filter(i => i.status === 'ok').length;
@@ -437,13 +471,12 @@ document.addEventListener('DOMContentLoaded', function() {
           <button class="icon-btn" data-action="share" aria-label="Share my score (no personal details)">${ICON.megaphone}</button>
         </div>
         <button class="fab" data-action="add-date" aria-label="Add a date">${ICON.plus}</button>
-        ${pager('checks', [...r.items.map(i => ({ t: 'check', i })), { t: 'head' }, ...checkDates(p).map(d => ({ t: 'date', d }))], h, 330, 70,
-          x => x.t === 'check' ? row(x.i) : x.t === 'date' ? dateRow(x.d) : `
+        ${pager('checks', [...r.items.map(i => ({ t: 'check', i })), { t: 'head' }, ...checkDates(p).map(d => ({ t: 'date', d }))], x => x.t === 'check' ? row(x.i) : x.t === 'date' ? dateRow(x.d) : `
           <div class="list-head dates-head"><span>Your dates</span><button class="pill-btn" data-action="calendar">${ICON.dates}Add to calendar</button></div>`)}
         ${newChecksNote(p, r)}<p class="fine">${esc(nationName(p))} rules, checked against official sources on ${esc(RentUKLib.RULES_VERIFIED)}${rulesStale()}. Based on what you record: a guide, not legal advice. <button class="link-btn inline" data-action="upcoming">What’s changing</button></p>`;
     },
 
-    money(p, h) {
+    money(p) {
       const seg = `
         <div class="seg" role="group" aria-label="Money view">
           ${[['rent', 'Rent'], ['expenses', 'Costs'], ['tax', 'Tax']].map(([id, label]) =>
@@ -477,25 +510,25 @@ document.addEventListener('DOMContentLoaded', function() {
       if (moneyView === 'expenses') {
         const list = expenses.filter(e => e.propertyId === p.id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
         return `${seg}${FAB_COST}
-          ${list.length ? pager('expenses', list, h, 310, 66, costRow) : '<p class="empty">No costs yet. Add repairs, insurance or fees and they count towards your tax estimate.</p>'}`;
+          ${list.length ? pager('expenses', list, costRow) : '<p class="empty">No costs yet. Add repairs, insurance or fees and they count towards your tax estimate.</p>'}`;
       }
-      return `${seg}${rentView(p, h, start)}`;
+      return `${seg}${rentView(p)}`;
     },
 
-    property(p, h) {
-      if (propView === 'repairs') return repairsView(p, h);
-      if (propView === 'docs') return docsView(p, h);
+    property(p) {
+      if (propView === 'repairs') return repairsView(p);
+      if (propView === 'docs') return docsView(p);
       const docCount = documents.filter(d => d.propertyId === p.id).length;
       const t = p.tenant;
       const iss = RentUKLib.issueSummary(issues, p.id, todayIso());
-      const others = properties.length - 1;
+      const active = activeProperties().length;
       return `
         <div class="prop-head glass">
           ${chip('property', 'indigo')}
           <div class="grow">
             <h2>${esc(p.name)}</h2>
             <p>${p.address ? esc(p.address) : '<span class="muted">No address yet</span>'}</p>
-            <span class="nation-pill">${ICON.pin}${esc(RentUKLib.NATIONS[RentUKLib.nationOf(p)])}</span>
+            <span class="nation-pill">${ICON.pin}${esc(RentUKLib.NATIONS[RentUKLib.nationOf(p)])}${p.letEnded ? ` · let until ${esc(ukDate(p.letEnded))}` : ''}</span>
           </div>
           <button class="icon-btn" data-action="edit-property" aria-label="Edit property details">${ICON.pencil}</button>
         </div>
@@ -525,23 +558,31 @@ document.addEventListener('DOMContentLoaded', function() {
           </button>
           <button class="tile tile-sky" data-action="properties">
             ${chip('house', 'glass')}
-            <span class="tile-body"><small>Portfolio</small><strong>${properties.length} ${properties.length === 1 ? 'property' : 'properties'}</strong>
-              <span>${others ? 'Switch or add' : 'Add another'}</span></span>
+            <span class="tile-body"><small>Portfolio</small><strong>${active} ${active === 1 ? 'property' : 'properties'}</strong>
+              <span>${properties.length > 1 ? 'Switch or add' : 'Add another'}</span></span>
           </button>
         </div>`;
     }
   };
 
   // ---- Rent: actual payments against what was due. Nothing is assumed paid. ----
-  function rentView(p, h, start) {
+  function rentView(p) {
     const t = p.tenant;
+    const list = payments.filter(x => x.propertyId === p.id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const owed = pastArrearsFor(p).reduce((n, x) => n + x.ledger.arrears, 0);
+    const owedLine = owed ? `<button class="more-btn" data-action="past-rent">Former tenants owe ${money2(owed)}${ICON.chevron}</button>` : '';
+    if (p.letEnded) return `
+      <div class="empty-card glass">${chip('pound', 'indigo')}<h2>No longer let</h2>
+        <p>${esc(p.name)} stopped being let on ${esc(ukDate(p.letEnded))}. Its rent and costs still count in your tax figures.</p></div>
+      ${owedLine}${list.length ? pager('payments', list, paymentRow) : ''}`;
     if (!t || !(parseFloat(t.rentAmount) > 0)) return `
       <div class="empty-card glass">
         ${chip('pound', 'indigo')}
         <h2>Track rent for ${esc(p.name)}</h2>
         <p>Add the monthly rent and the day it is due. Then record each payment as it arrives and RentUK shows anything overdue.</p>
         <button class="btn" data-action="tenant">Add rent details</button>
-      </div>`;
+      </div>
+      ${owedLine}${list.length ? pager('payments', list, paymentRow) : ''}`;
     const rs = rentState(p), L = rs.L;
     if (!L) return `<div class="empty-card glass">${chip('pound', 'indigo')}<h2>Choose when to track from</h2>
         <p>Set the date RentUK should start counting rent due, then record payments as they arrive.</p>
@@ -549,7 +590,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const today = todayIso(), monthStart = today.slice(0, 8) + '01';
     const thisMonthDue = RentUKLib.expectedBetween(t, monthStart, today.slice(0, 8) + '31');
     const gotMonth = RentUKLib.received(payments, monthStart, today, p.id);
-    const list = payments.filter(x => x.propertyId === p.id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
     return `
       <div class="rent-card glass tone-${rs.tone}">
         <div class="grow">
@@ -564,7 +604,8 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="stat"><small>Received this month</small><strong>${money2(gotMonth)}</strong></div>
       </div>
       <p class="fine">Tracking from ${esc(ukDate(L.from))}.</p>
-      ${list.length ? pager('payments', list, h, 420, 66, paymentRow) : '<p class="empty">No payments recorded yet.</p>'}`;
+      ${owedLine}
+      ${list.length ? pager('payments', list, paymentRow) : '<p class="empty">No payments recorded yet.</p>'}`;
   }
   const paymentRow = x => `
     <button class="row" data-action="payment" data-id="${esc(x.id)}">
@@ -575,7 +616,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // ---- Repairs ----
   const ISSUE_TONE = { open: 'warn', quoted: 'warn', booked: 'info', done: 'ok' };
-  function repairsView(p, h) {
+  function repairsView(p) {
     const list = RentUKLib.sortIssues(issues.filter(i => i.propertyId === p.id));
     const iss = RentUKLib.issueSummary(issues, p.id, todayIso());
     const row = i => `
@@ -591,7 +632,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="grow"><h2>Repairs</h2><p>${iss.open ? `${iss.open} open${iss.urgent ? ` · ${iss.urgent} urgent` : ''}` : 'Nothing open'} · ${esc(p.name)}</p></div>
       </div>
       <button class="fab" data-action="add-issue" aria-label="Report a repair">${ICON.plus}</button>
-      ${list.length ? pager('issues', list, h, 200, 70, row) : `
+      ${list.length ? pager('issues', list, row) : `
         <div class="empty-card glass">${chip('wrench', 'indigo')}<h2>No repairs logged</h2>
           <p>When something needs fixing, log it here. Track the quote, the contractor and the cost, and see the full history later.</p>
           <button class="btn" data-action="add-issue">Report a repair</button></div>`}`;
@@ -657,7 +698,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const memFiles = { put: async (id, b) => { demoFiles.set(id, b); }, get: async id => demoFiles.get(id), remove: async id => { demoFiles.delete(id); }, clear: async () => demoFiles.clear() };
   const fileStore = () => isDemo ? memFiles : (window.RentUKFiles || null);
   const sizeText = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-  function docsView(p, h) {
+  function docsView(p) {
     const list = documents.filter(d => d.propertyId === p.id).sort((a, b) => String(b.added).localeCompare(String(a.added)));
     const row = d => `
       <button class="row" data-action="doc" data-id="${esc(d.id)}">
@@ -671,7 +712,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="grow"><h2>Documents</h2><p>${list.length} ${list.length === 1 ? 'file' : 'files'} · ${esc(p.name)}</p></div>
       </div>
       <button class="fab" data-action="add-doc" aria-label="Add a document">${ICON.plus}</button>
-      ${list.length ? pager('docs', list, h, 230, 70, row) : `
+      ${list.length ? pager('docs', list, row) : `
         <div class="empty-card glass">${chip('doc', 'indigo')}<h2>Keep your paperwork here</h2>
           <p>Gas and electrical certificates, the EPC, tenancy terms, deposit certificate, inventory and receipts. Stored only on this device.</p>
           <button class="btn" data-action="add-doc">Add a document</button></div>`}
@@ -795,10 +836,25 @@ document.addEventListener('DOMContentLoaded', function() {
     } else if (linked) expenses = expenses.filter(e => e !== linked);
   }
 
-  function paymentSheet(p, existing) {
+  // Rent still owed by people who have moved out: record what they pay, or stop chasing it.
+  function pastRentSheet(p) {
+    const owing = p ? pastArrearsFor(p) : [];
+    if (!owing.length) return;
+    openSheet('Former tenants', `
+      ${owing.map(({ tenant, ledger }, i) => `
+      <p class="story"><strong>${esc(tenant.name || 'Former tenant')}</strong> left on ${esc(ukDate(tenant.endedOn))} owing <strong>${money2(ledger.arrears)}</strong>, unpaid since ${esc(ukDate(ledger.oldestUnpaid))}.</p>
+      <div class="sheet-actions"><button class="btn btn-quiet" data-settle="${i}">Stop chasing</button><button class="btn" data-paid="${i}">Record payment</button></div>`).join('')}
+      <p class="fine">Worked out from the rent due up to the day they left and the payments you recorded. Stop chasing hides the reminder; every payment stays in your records.</p>`, s => {
+      s.querySelectorAll('[data-paid]').forEach(b => b.onclick = () => { const o = owing[b.dataset.paid]; paymentSheet(p, null, { tenant: o.tenant, amount: o.ledger.arrears }); });
+      s.querySelectorAll('[data-settle]').forEach(b => b.onclick = () => { owing[b.dataset.settle].tenant.settled = true; saveData(); closeSheet(); render(); });
+    });
+  }
+
+  // `former` records money from someone who has moved out, so it never counts as the current tenant's rent.
+  function paymentSheet(p, existing, former) {
     if (!p) return;
-    const rent = parseFloat(p.tenant && p.tenant.rentAmount) || '';
-    openSheet(existing ? 'Rent payment' : 'Record a payment', `
+    const rent = former ? former.amount : parseFloat(p.tenant && p.tenant.rentAmount) || '';
+    openSheet(existing ? 'Rent payment' : former ? `Payment from ${esc(former.tenant.name || 'former tenant')}` : 'Record a payment', `
       <div class="field-row">
         ${field('pay-amount', 'Amount (£)', 'number', existing ? existing.amount : rent, 'inputmode="decimal" step="0.01" min="0"')}
         ${field('pay-date', 'Date received', 'date', existing ? existing.date : todayIso(), `max="${todayIso()}"`)}
@@ -817,7 +873,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!(amount > 0) || !date) return sheetError(s, 'Add the amount and the date it arrived.');
         if (date > todayIso()) return sheetError(s, 'The date can’t be in the future.');
         if (existing) Object.assign(existing, { amount, date, note });
-        else payments.push({ id: 'pay_' + Date.now(), propertyId: p.id, date, amount, note });
+        else payments.push({ id: 'pay_' + Date.now(), propertyId: p.id, date, amount, note, ...(former ? { tenancyId: former.tenant.id } : {}) });
         saveData(); closeSheet(); screen = 'money'; moneyView = 'rent'; render();
       };
     });
@@ -887,6 +943,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (t.dataset.prop && t.dataset.prop !== String(p.id)) { currentPropertyId = t.dataset.prop; writeAll(store, { currentPropertyId: String(currentPropertyId) }); }
         // Overdue rent: open the Rent view (not whichever Money view was open last) with the payment form ready.
         if (t.dataset.act === 'rent') { screen = 'money'; moneyView = 'rent'; render(true); paymentSheet(getCurrentProperty()); }
+        else if (t.dataset.act === 'past-rent') { screen = 'money'; moneyView = 'rent'; render(true); pastRentSheet(getCurrentProperty()); }
         else if (t.dataset.act === 'repairs') { screen = 'property'; propView = 'repairs'; render(true); }
         // One check that needs doing: open that check's form straight away, with the Checks tab behind it.
         else if (t.dataset.key && t.dataset.go === 'checks') { go('checks'); checkInfoSheet(t.dataset.key); }
@@ -895,6 +952,8 @@ document.addEventListener('DOMContentLoaded', function() {
         else go(t.dataset.go || 'home');
       },
       'add-payment': () => paymentSheet(p),
+      'past-rent': () => pastRentSheet(p),
+      restore: pickBackup,
       'tenant-rent': () => tenantSheet(p, 'rent'),
       repairs: () => { screen = 'property'; propView = 'repairs'; render(true); },
       'prop-back': () => { propView = 'main'; render(true); },
@@ -1108,20 +1167,21 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
+  const perTenancyLabels = p => RentUKLib.NATION_ITEMS(RentUKLib.nationOf(p)).filter(i => i.perTenancy).map(i => esc(i.label.replace(/^(?!CO |Right to Rent)[A-Z](?=[a-z])/, c => c.toLowerCase()))).join(', ');
   // Ending a tenancy keeps it in the property's history; it never deletes payments or records.
   function endTenancySheet(p) {
     const t = p.tenant;
     if (!t) return;
     openSheet('End this tenancy?', `
-      <p class="story">${esc(t.name || 'This tenant')} moves to the property’s past tenancies. Their rent payments and records stay. Use this after the tenant has left; RentUK never sends notices.</p>
+      <p class="story">${esc(t.name || 'This tenant')} moves to the property’s past tenancies. Their rent payments and records stay, and any rent they still owe stays on Home. Use this after the tenant has left; RentUK never sends notices.</p>
+      <p class="story">Checks done for each tenant (${perTenancyLabels(p)}) go back to not recorded, ready for the next one.</p>
       ${field('e-date', 'Tenancy ended on', 'date', todayIso(), `max="${todayIso()}"`)}
       ${RentUKLib.nationOf(p) === 'england' ? '<p class="fine">In England, a landlord can only end a tenancy using a legal ground and the correct notice. Get advice before serving any notice.</p>' : '<p class="fine">Ending a tenancy has legal rules on notice. Get advice before serving any notice.</p>'}
       <div class="sheet-actions"><button class="btn btn-quiet" id="e-no">Cancel</button><button class="btn" id="e-yes">End tenancy</button></div>`, s => {
       s.querySelector('#e-no').onclick = () => tenantSheet(p);
       s.querySelector('#e-yes').onclick = () => {
         const endedOn = s.querySelector('#e-date').value || todayIso();
-        p.pastTenants = [{ ...t, endedOn }, ...(p.pastTenants || [])].slice(0, 50);
-        p.tenant = null;
+        Object.assign(p, RentUKLib.endTenancy(p, endedOn, 'ten_' + Date.now()));
         saveData(); closeSheet(); render();
       };
     });
@@ -1147,11 +1207,13 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function propertiesSheet() {
     const cur = getCurrentProperty();
-    openSheet('Your properties', `
-      <div class="pick-list">${properties.map(p => `
+    const ended = properties.filter(p => p.letEnded);
+    const pick = p => `
         <button class="pick ${cur && p.id === cur.id ? 'on' : ''}" data-id="${esc(p.id)}" aria-pressed="${!!(cur && p.id === cur.id)}">
-          ${chip('house', 'indigo', 'ichip-sm')}<strong>${esc(p.name)}</strong>${cur && p.id === cur.id ? ICON.tick : ''}</button>`).join('')}
-      </div>
+          ${chip('house', 'indigo', 'ichip-sm')}<strong>${esc(p.name)}</strong>${cur && p.id === cur.id ? ICON.tick : ''}</button>`;
+    openSheet('Your properties', `
+      <div class="pick-list">${activeProperties().map(pick).join('')}</div>
+      ${ended.length ? `<div class="list-head"><span>No longer let</span></div><div class="pick-list">${ended.map(pick).join('')}</div>` : ''}
       <button class="btn btn-add" id="p-add">${ICON.plus}Add a property</button>`, s => {
       s.querySelectorAll('.pick').forEach(b => b.onclick = () => { closeSheet(); Object.keys(pageAt).forEach(k => delete pageAt[k]); setCurrentProperty(b.dataset.id); });
       s.querySelector('#p-add').onclick = () => { closeSheet(); showSetupWizard(); };
@@ -1187,6 +1249,7 @@ document.addEventListener('DOMContentLoaded', function() {
       ${field('p-address', 'Address', 'text', p.address, 'maxlength="200" autocomplete="off" placeholder="Street, town, postcode"')}
       ${nationSelect('p-nation', RentUKLib.nationOf(p))}
       <p class="fine">Letting rules differ in England, Wales, Scotland and Northern Ireland. Your checks follow this choice.</p>
+      <button class="link-btn" id="p-ended">${p.letEnded ? 'Let this property again' : 'Sold or no longer let?'}</button>
       <div class="sheet-actions">
         <button class="btn btn-quiet" id="p-del">Delete property</button>
         <button class="btn" id="p-save">Save</button>
@@ -1198,6 +1261,30 @@ document.addEventListener('DOMContentLoaded', function() {
         saveData(); closeSheet(); render();
       };
       s.querySelector('#p-del').onclick = () => confirmDeleteProperty(p);
+      s.querySelector('#p-ended').onclick = () => {
+        if (!p.letEnded) return stopLettingSheet(p);
+        delete p.letEnded;
+        saveData(); closeSheet(); render();
+      };
+    });
+  }
+
+  // Sold or no longer let: nothing is deleted, so the year's rent and costs stay in the tax figures.
+  function stopLettingSheet(p) {
+    openSheet('Sold or no longer let?', `
+      <p class="story"><strong>${esc(p.name)}</strong> moves to “No longer let” in your property list and stops asking for checks. Its rent, costs, repairs and documents stay, so your tax figures are still right.</p>
+      ${p.tenant ? '<p class="story">The tenancy in RentUK ends on the same day. If the tenant left earlier, end the tenancy first.</p>' : ''}
+      ${field('le-date', 'Last day it was let', 'date', todayIso(), `max="${todayIso()}"`)}
+      <div class="sheet-actions"><button class="btn btn-quiet" id="le-no">Cancel</button><button class="btn" id="le-yes">Keep records and stop</button></div>`, s => {
+      s.querySelector('#le-no').onclick = () => propertySheet(p);
+      s.querySelector('#le-yes').onclick = () => {
+        const on = s.querySelector('#le-date').value || todayIso();
+        if (on > todayIso()) return sheetError(s, 'The date can’t be in the future.');
+        Object.assign(p, RentUKLib.endTenancy(p, on, 'ten_' + Date.now()), { letEnded: on });
+        currentPropertyId = (activeProperties()[0] || p).id;
+        Object.keys(pageAt).forEach(k => delete pageAt[k]);
+        saveData(); closeSheet(); screen = 'home'; render(true);
+      };
     });
   }
 
@@ -1205,7 +1292,8 @@ document.addEventListener('DOMContentLoaded', function() {
   function confirmDeleteProperty(p) {
     const costs = expenses.filter(e => e.propertyId === p.id).length;
     openSheet('Delete this property?', `
-      <p class="story">This removes <strong>${esc(p.name)}</strong>, its tenant details, checks${costs ? `, ${costs} ${costs === 1 ? 'cost' : 'costs'}` : ''} and its own dates from this device. It cannot be undone. Save a backup first if you may want it later.</p>
+      <p class="story">This removes <strong>${esc(p.name)}</strong>, its tenant details, checks${costs ? `, ${costs} ${costs === 1 ? 'cost' : 'costs'}` : ''} and its own dates from this device. It cannot be undone.</p>
+      <p class="story"><strong>Sold it, or stopped letting it?</strong> Cancel and choose “Sold or no longer let?” instead. HMRC expects you to keep rental records, and deleting removes this property from your tax figures.</p>
       <label class="field" for="pd-confirm"><span>Type <strong>DELETE</strong> to confirm</span><input id="pd-confirm" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
       <div class="sheet-actions"><button class="btn btn-quiet" id="pd-no">Cancel</button><button class="btn btn-danger" id="pd-yes" disabled>Delete property</button></div>`, s => {
       const input = s.querySelector('#pd-confirm'), yes = s.querySelector('#pd-yes');
@@ -1219,7 +1307,7 @@ document.addEventListener('DOMContentLoaded', function() {
         issues = issues.filter(x => x.propertyId !== p.id);
         documents.filter(d => d.propertyId === p.id).forEach(d => fileStore() && fileStore().remove(d.id).catch(() => {}));
         documents = documents.filter(d => d.propertyId !== p.id);
-        currentPropertyId = properties.length ? properties[0].id : null;
+        currentPropertyId = properties.length ? (activeProperties()[0] || properties[0]).id : null;
         Object.keys(pageAt).forEach(k => delete pageAt[k]);
         saveData(); closeSheet(); screen = 'home'; render(true);
       };
@@ -1232,7 +1320,7 @@ document.addEventListener('DOMContentLoaded', function() {
       <ol class="restore-guide">
         <li><span class="pwa-step-icon">${ICON.menu}</span><span>Open <b>Menu</b>, then <b>Your data</b>.</span></li>
         <li><span class="pwa-step-icon">${ICON.up}</span><span>Tap <b>Restore from a backup</b> and pick your file.<small>Look in Files, iCloud Drive or Google Drive for “RentUK backup”.</small></span></li>
-        <li><span class="pwa-step-icon">${ICON.tick}</span><span>Check the numbers, then tap <b>Replace my data</b>.</span></li>
+        <li><span class="pwa-step-icon">${ICON.tick}</span><span>Check the numbers, then confirm.<small>New phone? Tap <b>Restore a backup</b> on the first screen.</small></span></li>
       </ol>
       <button class="btn" id="rg-ok">Got it</button>`, s => { s.querySelector('#rg-ok').onclick = closeSheet; });
   }
@@ -1246,7 +1334,8 @@ document.addEventListener('DOMContentLoaded', function() {
         <button class="link-btn" id="g-lock">${ICON.lock}Save it with a password instead (optional)</button>
         ${autoBackupHtml()}
         ${!isDemo && documents.length ? `<button class="link-btn" id="g-docs">${ICON.doc}Save all documents too (${documents.length}), as the backup leaves them out</button>` : ''}
-        <label class="btn btn-ghost">${ICON.up}Restore from a backup<input type="file" id="g-import" accept="application/json,.json" hidden></label>
+        ${isDemo ? `<a class="btn btn-ghost" href="${esc(location.pathname)}">${ICON.up}Leave the demo to restore a backup</a>`
+          : `<label class="btn btn-ghost">${ICON.up}Restore from a backup<input type="file" id="g-import" accept="application/json,.json" hidden></label>`}
         <button class="link-btn" id="g-how">How do I restore?</button>
         <button class="btn btn-danger" id="delete-all-btn">${ICON.trash}Delete all my data</button>
       </div>`, s => {
@@ -1258,7 +1347,8 @@ document.addEventListener('DOMContentLoaded', function() {
       on('#g-auto-resume', () => { closeSheet(); resumeAutoBackup(); });
       const docsBtn = s.querySelector('#g-docs');
       if (docsBtn) docsBtn.onclick = () => saveAllDocuments(docsBtn);
-      s.querySelector('#g-import').onchange = ev => { closeSheet(); importData(ev); };
+      const imp = s.querySelector('#g-import');
+      if (imp) imp.onchange = ev => { closeSheet(); importData(ev); };
       s.querySelector('#g-how').onclick = restoreGuide;
       s.querySelector('#delete-all-btn').onclick = () => { closeSheet(); confirmDeleteAll(); };
     });
@@ -1357,7 +1447,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function taxSummaryBody(startYear) {
     const today = todayIso();
-    const sum = RentUKLib.taxSummary(properties, expenses, payments, startYear, today);
+    const ty = RentUKLib.taxYear(startYear);
+    // A property no longer let is listed only for years it was let in, or has money recorded in.
+    const inYear = x => x.date >= ty.start && x.date <= ty.end;
+    const listed = properties.filter(p => !p.letEnded || p.letEnded >= ty.start || [...payments, ...expenses].some(x => x.propertyId === p.id && inYear(x)));
+    const sum = RentUKLib.taxSummary(listed, expenses, payments, startYear, today);
     // The estimate projects rent from today's tenancies, so it is shown for the current tax year only.
     const est = startYear === RentUKLib.taxYearStart(today) ? RentUKLib.rentalEstimate(properties, expenses, startYear) : null;
     const catName = k => Object.hasOwn(CATEGORY, k) ? CATEGORY[k][1] : 'Other';
@@ -1365,7 +1459,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const boxes = Object.keys(sum.byBox).map(Number).sort((a, b) => a - b);
     return `
       <h1>Rental income summary · tax year ${esc(sum.taxYear.label)}</h1>
-      <p class="meta">${esc(ukDate(sum.taxYear.start))} to ${esc(ukDate(sum.to))} · made ${esc(ukDate(today))} · ${properties.length} ${properties.length === 1 ? 'property' : 'properties'}</p>
+      <p class="meta">${esc(ukDate(sum.taxYear.start))} to ${esc(ukDate(sum.to))} · made ${esc(ukDate(today))} · ${listed.length} ${listed.length === 1 ? 'property' : 'properties'}</p>
       <h2>For your tax return: UK property pages (SA105)</h2>
       <table>
         ${boxes.map(b => `<tr${b === 44 ? ' class="sub"' : ''}><th>Box ${b}: ${esc(RentUKLib.SA105_BOXES[b])}</th>${n(sum.byBox[b])}</tr>`).join('')}
@@ -1753,6 +1847,8 @@ document.addEventListener('DOMContentLoaded', function() {
     properties.forEach(p => {
       const t = p && p.tenant;
       if (t && parseFloat(t.rentAmount) > 0 && !t.rentFrom) { t.rentFrom = todayIso(); changed = true; }
+      // Tenancies ended before payments could name a former tenant need an id for that.
+      ((p && p.pastTenants) || []).forEach((x, i) => { if (x && !x.id) { x.id = `ten_${Date.now()}_${i}`; changed = true; } });
     });
     if (changed && !isDemo) saveLocalData();
   }
@@ -1981,11 +2077,24 @@ document.addEventListener('DOMContentLoaded', function() {
     const keep = new Set(documents.map(x => String(x.id)));
     before.filter(x => !keep.has(String(x.id))).forEach(x => fileStore() && fileStore().remove(x.id).catch(() => {}));
     fixRentStart();
+    // Say "restored" only once it is really saved; saveLocalData() explains if it could not be.
+    storageWarned = false;
+    const saved = saveLocalData();
     saveData();
+    render(true);
+    if (!saved) return;
     showCustomAlert(result.skipped > 0
       ? `Data restored. ${result.skipped} invalid record(s) were skipped.`
       : 'Data restored.' + (documents.length ? ' Document files are not inside backups, so any not on this device will show as not found.' : ''), 'RentUK says');
-    render(true);
+  }
+
+  // "Restore a backup" on the first screen, for a new phone where there is no menu yet.
+  function pickBackup() {
+    const input = document.createElement('input');
+    input.type = 'file'; input.accept = 'application/json,.json'; input.hidden = true;
+    input.onchange = ev => { importData(ev); input.remove(); };
+    document.body.appendChild(input);
+    input.click();
   }
 
   // Import data functionality
@@ -2020,9 +2129,10 @@ document.addEventListener('DOMContentLoaded', function() {
         const count = (list, one, many) => list ? `${list.length} ${list.length === 1 ? one : many}` : null;
         const incoming = [count(d.properties, 'property', 'properties'), count(d.expenses, 'cost', 'costs'),
           count(d.reminders, 'date', 'dates'), count(d.aobReminders, 'extra date', 'extra dates'), count(d.payments, 'rent payment', 'rent payments'), count(d.issues, 'repair', 'repairs'), count(d.documents, 'document listed', 'documents listed')].filter(Boolean).join(', ');
-        openSheet('Replace your data?', `
-          <p class="story">This file holds ${esc(incoming)}. Restoring replaces what you have now (${properties.length} ${properties.length === 1 ? 'property' : 'properties'}, ${expenses.length} costs). Save a backup first if you may want it back.</p>
-          <div class="sheet-actions"><button class="btn btn-quiet" id="imp-no">Cancel</button><button class="btn" id="imp-yes">Replace my data</button></div>`, s => {
+        const fresh = !properties.length;
+        openSheet(fresh ? 'Restore this backup?' : 'Replace your data?', `
+          <p class="story">This file holds ${esc(incoming)}.${fresh ? '' : ` Restoring replaces what you have now (${properties.length} ${properties.length === 1 ? 'property' : 'properties'}, ${expenses.length} costs). Save a backup first if you may want it back.`}</p>
+          <div class="sheet-actions"><button class="btn btn-quiet" id="imp-no">Cancel</button><button class="btn" id="imp-yes">${fresh ? 'Restore' : 'Replace my data'}</button></div>`, s => {
           s.querySelector('#imp-no').onclick = closeSheet;
           s.querySelector('#imp-yes').onclick = () => { closeSheet(); applyImport(result); };
         });
@@ -2161,7 +2271,7 @@ document.addEventListener('DOMContentLoaded', function() {
   function exportCalendar() {
     const events = [];
     const today = todayIso();
-    properties.forEach(p => {
+    activeProperties().forEach(p => {
       checksFor(p, today).items
         .filter(i => i.expires)
         .forEach(i => events.push({
@@ -2172,11 +2282,12 @@ document.addEventListener('DOMContentLoaded', function() {
     });
     [...reminders, ...aobReminders].filter(r => r.dueDate && !r.completed && r.dueDate >= today)
       .forEach(r => {
+        if (r.propertyId && (properties.find(x => x.id === r.propertyId) || {}).letEnded) return;
         const prop = r.propertyId ? properties.find(x => x.id === r.propertyId) : null;
         events.push({ uid: `reminder-${r.id}-${r.dueDate}`, date: r.dueDate, title: prop ? `${r.name} – ${prop.name}` : r.name });
       });
     // Rent due every month, and any deposit protection deadline.
-    properties.forEach(p => {
+    activeProperties().forEach(p => {
       const L = ledgerFor(p);
       if (L.tracked && L.nextDue) events.push({ uid: `rent-${p.id}`, date: L.nextDue, title: `Rent due ${money2(L.nextAmount)} – ${p.name}`,
         description: 'Record the payment in RentUK when it arrives.', rrule: RentUKLib.monthlyRule(L.day), alarmDays: 1 });
@@ -2198,11 +2309,11 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // ---- Property report (printable). Tenant details are left out unless the landlord chooses to include them. ----
   function reportSheet() {
-    const many = properties.length > 1;
+    const active = activeProperties(), many = active.length > 1;
     openSheet('Property report', `
       <p class="story">A one-page summary to print, save as PDF or share with an accountant, lender or agent.</p>
       ${many ? `<div class="seg seg-2" role="group" aria-label="Which properties">
-        <button data-rscope="one" class="on" aria-pressed="true">This property</button><button data-rscope="all" aria-pressed="false">All ${properties.length}</button></div>` : ''}
+        <button data-rscope="one" class="on" aria-pressed="true">This property</button><button data-rscope="all" aria-pressed="false">All ${active.length}</button></div>` : ''}
       <label class="chat-opt"><input type="checkbox" id="r-tenant"> Include tenant names and contact details</label>
       <p class="fine">Left unticked, the report shows no personal details, so it is safer to share.</p>
       <div class="sheet-actions"><button class="btn" id="r-open">${ICON.report}Open report</button></div>`, s => {
@@ -2212,7 +2323,7 @@ document.addEventListener('DOMContentLoaded', function() {
         s.querySelectorAll('[data-rscope]').forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-pressed', o === b); });
       });
       s.querySelector('#r-open').onclick = () => {
-        const list = scope === 'all' ? properties : [getCurrentProperty()];
+        const list = scope === 'all' ? active : [getCurrentProperty()];
         closeSheet();
         closeSheet();
         showPrintView(`RentUK report – ${scope === 'all' ? 'all properties' : list[0].name}`, reportBody(list, s.querySelector('#r-tenant').checked));
@@ -2242,7 +2353,7 @@ document.addEventListener('DOMContentLoaded', function() {
       return `
         <section>
           <h2>${esc(p.name)}</h2>
-          <p class="meta">${p.address && withTenant ? esc(p.address) + ' · ' : ''}${esc(nationName(p))}${t && withTenant && t.name ? ' · Tenant: ' + esc(t.name) + (t.contact ? ' (' + esc(t.contact) + ')' : '') : t ? ' · Let' : ' · Vacant'}</p>
+          <p class="meta">${p.address && withTenant ? esc(p.address) + ' · ' : ''}${esc(nationName(p))}${t && withTenant && t.name ? ' · Tenant: ' + esc(t.name) + (t.contact ? ' (' + esc(t.contact) + ')' : '') : t ? ' · Let' : p.letEnded ? ' · No longer let' : ' · Vacant'}</p>
           <h3>Compliance: ${legal.filter(i => i.status === 'ok').length} of ${legal.length} legal checks up to date (score ${r.score}/100)</h3>
           <table><tr><th>Check</th><th>Status</th><th>Valid until</th><th>Type</th></tr>
             ${r.items.map(i => `<tr class="s-${i.status}">${cell(esc(i.label))}${cell(esc(i.statusLabel) + (i.note ? ': ' + esc(i.note) : ''))}${cell(i.expires ? esc(ukDate(i.expires)) : '—')}${cell(i.legal ? 'Legal duty' : 'Good practice')}</tr>`).join('')}
@@ -2254,6 +2365,7 @@ document.addEventListener('DOMContentLoaded', function() {
             ${Object.entries(byCat).map(([k, v]) => `<tr class="sub"><td>${esc(k)}</td><td class="n">${money2(v)}</td></tr>`).join('')}
             <tr class="tot"><td>Profit before tax</td><td class="n">${money2(got - costTotal)}</td></tr>
             ${L.rent ? `<tr><td>Rent arrears now</td><td class="n">${L.arrears ? money2(L.arrears) + ' (since ' + esc(ukDate(L.oldestUnpaid)) + ')' : 'None'}</td></tr>` : ''}
+            ${pastArrearsFor(p).map(x => `<tr><td>Owed by former tenant${withTenant && x.tenant.name ? ' ' + esc(x.tenant.name) : ''}</td><td class="n">${money2(x.ledger.arrears)}</td></tr>`).join('')}
           </table>
           ${t ? `<h3>Deposit</h3><p>${dep.amount ? `${money2(dep.amount)}${t.depositScheme ? ' · ' + esc(t.depositScheme) : ''}${dep.protectedOn ? ' · protected ' + esc(ukDate(dep.protectedOn)) + (dep.late ? ' (after the deadline)' : '') : ' · not recorded as protected'}${dep.overCap ? ' · over the legal cap' : ''}` : 'No deposit recorded.'}</p>` : ''}
           <h3>Repairs</h3>
