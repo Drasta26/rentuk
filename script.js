@@ -467,7 +467,7 @@ document.addEventListener('DOMContentLoaded', function() {
           ${est.finance ? `<p class="fine">Mortgage interest ${money(est.finance)} is not taken off the rent. ${est.credit ? `It gives a 20% tax credit of about ${money(est.credit)}, already taken off the tax above.` : 'Using the £1,000 allowance instead gives less tax here, and the allowance can’t be combined with the mortgage interest credit.'}</p>` : ''}
           ${FAB_COST}<div class="note tone-${est.mtd.due ? 'warn' : 'ok'}">${est.mtd.due
             ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}. Rent is over ${money(est.mtd.over)}.`
-            : 'Making Tax Digital is not triggered by your rent alone.'}</div>
+            : 'Making Tax Digital is not triggered by your rent alone.'} <button class="link-btn inline" data-action="mtd-steps">How to do it yourself</button></div>
           <div class="btn-row">
             <button class="link-btn" data-action="tax-info">${ICON.info}How this is worked out</button>
             <button class="link-btn" data-action="tax-summary">${ICON.report}Tax summary</button>
@@ -873,6 +873,7 @@ document.addEventListener('DOMContentLoaded', function() {
       resources: resourcesSheet,
       ask: () => openChat(p),
       'tax-info': taxInfoSheet,
+      'mtd-steps': mtdSheet,
       'tax-summary': () => pickTaxYear('Tax summary', y => showPrintView(`RentUK tax summary ${RentUKLib.taxYear(y).label.replace('/', '-')}`, taxSummaryBody(y))),
       upcoming: upcomingSheet,
       'export-csv': () => pickTaxYear('Export for accountant', exportLedgerCsv),
@@ -1589,6 +1590,23 @@ document.addEventListener('DOMContentLoaded', function() {
       <p class="story">Mortgage interest (add it as a cost with the Mortgage interest category) is not taken off the rent. It gives a tax credit of 20% of the interest instead, worked out here on the lower of the interest and your profit. The credit can’t be combined with the £1,000 allowance.</p>
       <p class="story">Rent counts until a tenancy is ended in RentUK; a fixed-term end date doesn’t stop it, because tenancies carry on until they end.</p>
       <p class="story">It leaves out other income, joint ownership, your personal allowance and the other limits HMRC puts on the mortgage interest credit. It’s a rough guide, not tax advice. Check with HMRC or an accountant.</p>`);
+  }
+
+  // Making Tax Digital for Income Tax: RentUK can't send anything to HMRC, but its export can feed software that can.
+  // Checked against GOV.UK on 21 Dec 2026 (thresholds, quarterly deadlines, CSV import as a digital link,
+  // no copy-paste or retyping, HMRC provides no software). Re-check before each April.
+  function mtdSheet() {
+    const gov = (path, text) => `<a href="https://www.gov.uk/guidance/${path}" target="_blank" rel="noopener noreferrer">${text} ↗</a>`;
+    openSheet('Making Tax Digital yourself', `
+      <p class="story">RentUK can’t send anything to HMRC. You can still do it yourself with RentUK’s export and HMRC-recognised software.</p>
+      <ol class="restore-guide">
+        <li><span class="pwa-step-icon">${ICON.checks}</span><span><b>Check if you need it.</b> It applies if your rent plus any self-employment income, before costs, was over £50,000 in 2024/25 (use it from April 2026), £30,000 in 2025/26 (from April 2027) or £20,000 in 2026/27 (from April 2028). Jointly owned: count your share.<small>${gov('find-out-if-and-when-you-need-to-use-making-tax-digital-for-income-tax', 'Check on GOV.UK')}</small></span></li>
+        <li><span class="pwa-step-icon">${ICON.down}</span><span><b>Pick software that can import a spreadsheet.</b> HMRC doesn’t provide any. Some products are free with limits; HMRC recommends none.<small>${gov('find-software-that-works-with-making-tax-digital-for-income-tax', 'HMRC’s software finder')}</small></span></li>
+        <li><span class="pwa-step-icon">${ICON.user}</span><span><b>Sign up on GOV.UK</b> and connect that software to your HMRC account.<small>${gov('sign-up-for-making-tax-digital-for-income-tax', 'Sign up')}</small></span></li>
+        <li><span class="pwa-step-icon">${ICON.dates}</span><span><b>Each quarter, export and import.</b> Tap Export for accountant, import the file into your software and send the update by 7 August, 7 November, 7 February and 7 May. Then file your tax return there by 31 January.<small>Import the file; don’t retype or copy and paste the figures. HMRC doesn’t allow that.</small></span></li>
+      </ol>
+      <p class="fine">Checked against GOV.UK on 21 December 2026. A guide, not tax advice: check with HMRC or an accountant.</p>
+      <button class="btn" id="mtd-ok">Got it</button>`, s => { s.querySelector('#mtd-ok').onclick = closeSheet; });
   }
 
   function checkInfoSheet(key) {

@@ -184,6 +184,21 @@ await step('a cost from last tax year can be summarised for that year, by SA105 
   await t.ctx.close();
 });
 
+await step('demo: Making Tax Digital steps open from the Tax view', async () => {
+  const t = await open('index.html?demo');
+  await tab(t.page, 'Money');
+  await t.page.click('[data-money="tax"]');
+  await t.page.click('[data-action="mtd-steps"]');
+  const sheet = await t.page.locator('#sheet').innerText();
+  assert.match(sheet, /can’t send anything to HMRC/);
+  assert.match(sheet, /7 August, 7 November, 7 February and 7 May/);
+  assert.equal(await t.page.locator('#sheet a[href^="https://www.gov.uk/guidance/"]').count(), 3);
+  await t.page.click('#mtd-ok');
+  assert.deepEqual(t.problems, []);
+  assert.deepEqual(t.outside, []);
+  await t.ctx.close();
+});
+
 await step('chat sends only the question and the nation', async () => {
   const t = await open('index.html?demo');
   await tab(t.page, 'Ask');
