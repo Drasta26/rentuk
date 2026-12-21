@@ -155,7 +155,6 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 .contact-go { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(52, 211, 153, 0.18); font-size: 1.2rem; }
 .privacy-line { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 0.82rem; margin-top: auto; justify-content: center; text-align: left; }
-.privacy-line a { color: inherit; text-decoration: underline; }
 .privacy-line svg { width: 18px; height: 18px; color: var(--ok); }
 
 /* ---- Tiles (More) ---- */

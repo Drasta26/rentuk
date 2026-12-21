@@ -196,4 +196,4 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 
 ## Bimuti link and llms.txt (21 Dec 2026, version 2026-12-21.7; owner asked from the Bimuti SEO thread)
 - `llms.txt` at the root: plain summary for AI search tools. Keep it in step with the app's promises.
-- Link back to https://bimuti.com/ in the landing's "Free for everyone" line, the static fallback in `index.html`, and the guide footers (`make-guides.js`). JSON-LD Organization has `parentOrganization` Bimuti.
+- Link back to https://bimuti.com/ (owner: not visible on the app itself) in the static fallback in `index.html`, and the guide footers (`make-guides.js`). JSON-LD Organization has `parentOrganization` Bimuti.
