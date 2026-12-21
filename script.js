@@ -1332,12 +1332,12 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   // Public feedback address: forwarded by Cloudflare Email Routing, so no personal email appears in the app or code.
-  const FEEDBACK_EMAIL = 'contact@bimuti.com';
+  const FEEDBACK_EMAIL = 'drasta@bimuti.com';
   // "Support privately": the owner's personal Ko-fi page (supporter chooses the amount).
   // Leave empty and the button stays hidden, so it never leads nowhere.
   const SUPPORT_URL = 'https://ko-fi.com/drasta_uk';
   // One short question, answered in the user's own mail app. Nothing is sent unless they send it.
-  const ONE_THING_MAIL = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent('One thing about RentUK')}&body=${encodeURIComponent('What nearly stopped you using RentUK, or what would you add?\n\n')}`;
+  const ONE_THING_MAIL = `mailto:${FEEDBACK_EMAIL}?subject=${encodeURIComponent('RentUK')}&body=${encodeURIComponent('What nearly stopped you using RentUK, or what would you add?\n\n')}`;
 
   // Tax-year summary page: recorded figures only, no personal details.
   // Which tax year? Only asks when an earlier year has recorded rent or costs; otherwise uses this one.
@@ -1592,7 +1592,7 @@ document.addEventListener('DOMContentLoaded', function() {
       <p class="story"><strong>No tracking.</strong> No accounts, cookies, adverts or trackers, and no analytics code in the app. The browser’s own storage is used only to make the app work. The app’s pages are delivered by GitHub and Cloudflare. Like any website host, they handle your internet (IP) address to send you the pages. Cloudflare counts visits on its own servers and shows us totals only, such as how many visits the site had. We cannot see who visited, and nothing you enter in the app is sent.</p>
       <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat.</p>
       <p class="story"><strong>If you support RentUK.</strong> Payments go through Ko-fi, which handles your card details; we never see them. Ko-fi shares the name and email you give it with us, and we use them only to say thank you and to reply.</p>
-      <p class="story"><strong>If you email us.</strong> Your message goes to contact@bimuti.com and is forwarded by Cloudflare Email Routing, so no personal inbox is shown. We use your email address and message only to reply, and delete them if you ask.</p>
+      <p class="story"><strong>If you email us.</strong> Your message goes to drasta@bimuti.com and is forwarded by Cloudflare Email Routing, so no personal inbox is shown. We use your email address and message only to reply, and delete them if you ask.</p>
       <p class="story"><strong>Questions or requests.</strong> Use “Email us” under Menu → Feedback.</p>
       <p class="fine">Last updated 21 December 2026.</p>`);
   }
