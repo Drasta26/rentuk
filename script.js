@@ -302,7 +302,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // The property's checks, using the rules for the UK nation it is in.
   const checksFor = (p, today) => RentUKLib.complianceScore(p && p.compliance, today || todayIso(), RentUKLib.nationOf(p));
   const nationName = p => RentUKLib.NATIONS[RentUKLib.nationOf(p)];
-  const ledgerFor = p => RentUKLib.rentLedger(p && p.tenant, payments, p && p.id, todayIso());
+  const ledgerFor = p => RentUKLib.currentLedger(p, payments, todayIso());
   const pastArrearsFor = p => RentUKLib.pastArrears(p, payments, todayIso());
   // One line about rent for a property: paid up, overdue, in credit or not tracked.
   function rentState(p) {
@@ -499,7 +499,7 @@ document.addEventListener('DOMContentLoaded', function() {
           </div>
           ${est.finance ? `<p class="fine">Mortgage interest ${money(est.finance)} is not taken off the rent. ${est.credit ? `It gives a 20% tax credit of about ${money(est.credit)}, already taken off the tax above.` : 'Using the £1,000 allowance instead gives less tax here, and the allowance can’t be combined with the mortgage interest credit.'}</p>` : ''}
           ${FAB_COST}<div class="note tone-${est.mtd.due ? 'warn' : 'ok'}">${est.mtd.due
-            ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}. Rent is over ${money(est.mtd.over)}.`
+            ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}, as this year’s rent is over ${money(est.mtd.over)}. Sooner if an earlier year was over the limit.`
             : 'Making Tax Digital is not triggered by your rent alone.'} <button class="link-btn inline" data-action="mtd-steps">How to do it yourself</button></div>
           <div class="btn-row">
             <button class="link-btn" data-action="tax-info">${ICON.info}How this is worked out</button>
@@ -726,6 +726,7 @@ document.addEventListener('DOMContentLoaded', function() {
     amount: 'No clear total was found, so check the amount.',
     statement: 'This looks like an agent’s statement. It is kept here; add the full rent and the agent’s fees yourself, as two entries.',
     mortgage: 'Enter only the interest: repaying the loan itself isn’t a cost for tax.',
+    refund: 'This looks like a refund or credit note, so it won’t be added as a cost. If it reduces a cost you recorded, edit that cost.',
     unsatisfactory: 'The report mentions “unsatisfactory”. Only update the check if the outcome is satisfactory or the repairs are done.'
   };
   // Add a document. RentUK reads it on this device, fills in the matching record and saves both when the landlord confirms.
@@ -762,6 +763,7 @@ document.addEventListener('DOMContentLoaded', function() {
             <div class="field">${field('dc-ref', 'Scheme reference', 'text', '', 'maxlength="60" autocomplete="off"')}</div>
           </div>
           <label class="field" for="dc-epc" data-for="epc"><span>Energy rating</span><select id="dc-epc"><option value="">Not sure</option>${RentUKLib.EPC_BANDS.map(b => `<option>${b}</option>`).join('')}</select></label>
+          <div class="field" data-for="eicr">${field('dc-next', 'Next test due, if the report gives a date', 'date', '')}</div>
         </div>
         <p class="fine" id="dc-note" role="status" hidden></p>
       </div>
@@ -819,7 +821,7 @@ document.addEventListener('DOMContentLoaded', function() {
         $('#dc-date').value = r ? r.date : '';
         $('#dc-desc').value = r ? r.supplier : '';
         $('#dc-cat').value = r && r.category || (kind === 'insurance' ? 'insurance' : 'other');
-        $('#dc-scheme').value = r ? r.scheme : ''; $('#dc-ref').value = r ? r.ref : ''; $('#dc-epc').value = r ? r.rating : '';
+        $('#dc-scheme').value = r ? r.scheme : ''; $('#dc-ref').value = r ? r.ref : ''; $('#dc-epc').value = r ? r.rating : ''; $('#dc-next').value = r ? r.next : '';
         const g = goes(), label = RentUKLib.DOC_TYPES[kind];
         name.value = (read && g && r.date ? `${r.supplier || label} ${ukDate(r.date)}` : f.name.replace(/\.[a-z0-9]+$/i, '')).slice(0, 120);
         add.checked = !(r && r.keepOnly) && !already() && !olderCheck() && !(kind === 'insurance' && !(r && r.amount));
@@ -858,6 +860,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (g) {
           if (!date || (g !== 'check' && !(amount > 0))) return sheetError(s, `Add the ${g === 'check' ? 'date' : 'amount and the date'}, or untick the box to keep only the file.`);
           if (date > todayIso()) return sheetError(s, 'The date can’t be in the future.');
+          if (type.value === 'eicr' && $('#dc-next').value && $('#dc-next').value <= date) return sheetError(s, 'The next test must be after the date of the check.');
           if (g === 'cost' && !description) return sheetError(s, 'Say what the cost was for.');
           if (g === 'deposit' && t.depositReceived && date < t.depositReceived) return sheetError(s, `The protected date can’t be before the deposit was received (${ukDate(t.depositReceived)}).`);
         }
@@ -876,6 +879,7 @@ document.addEventListener('DOMContentLoaded', function() {
         else if (g === 'rent') payments.push({ id: 'pay_' + Date.now(), propertyId: p.id, date, amount, note: '', docId: doc.id, ...(former ? { tenancyId: former.tenant.id } : {}) });
         else if (g === 'check') {
           p.compliance = { ...(p.compliance || {}), [type.value]: date, ...(type.value === 'epc' && $('#dc-epc').value ? { epcRating: $('#dc-epc').value } : {}) };
+          if (type.value === 'eicr') { if ($('#dc-next').value) p.compliance.eicrNext = $('#dc-next').value; else delete p.compliance.eicrNext; }
         } else if (g === 'deposit') {
           Object.assign(t, { depositAmount: String(amount), depositProtected: date, depositScheme: $('#dc-scheme').value.trim() || t.depositScheme, depositRef: $('#dc-ref').value.trim() || t.depositRef });
           if (!RentUKLib.depositCheck(RentUKLib.nationOf(p), t, todayIso()).late) p.compliance = { ...(p.compliance || {}), deposit: true };
@@ -1706,7 +1710,7 @@ document.addEventListener('DOMContentLoaded', function() {
         ${est.credit ? `<tr class="sub"><td>Mortgage interest credit (20% of ${money2(est.finance)}, simplified)</td>${n(est.credit)}</tr>` : ''}
         <tr class="sub"><td>Tax on that at 20% / 40% / 45%${est.credit ? ', after the credit' : ''}</td><td class="n">${money(est.taxAt.basic)} / ${money(est.taxAt.higher)} / ${money(est.taxAt.additional)}</td></tr>
       </table>
-      <p class="meta">${est.mtd.due ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}: rent is over ${money(est.mtd.over)}.` : 'Making Tax Digital is not triggered by this rent alone.'}</p>` : ''}
+      <p class="meta">${est.mtd.due ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}, as this year’s rent is over ${money(est.mtd.over)}. It applies sooner if an earlier year was over the limit.` : 'Making Tax Digital is not triggered by this rent alone.'}</p>` : ''}
       <p class="note">Made with RentUK from the payments and costs recorded in the app; these are not audited accounts. Mortgage interest is listed but not counted in costs: it gives a 20% tax credit instead.${est ? ' The estimate leaves out other income, joint ownership, the personal allowance and HMRC’s other limits on that credit.' : ''} A guide, not tax advice: check with HMRC or an accountant.</p>`;
   }
 
@@ -1996,6 +2000,7 @@ document.addEventListener('DOMContentLoaded', function() {
       ${item.kind === 'date' ? `<div class="field-row">
         ${field('c-date', 'Date of the last one', 'date', isDate, `max="${todayIso()}"`)}
         ${item.key === 'epc' ? `<label class="field" for="c-epc"><span>Rating</span><select id="c-epc"><option value="">Not set</option>${RentUKLib.EPC_BANDS.map(b => `<option ${comp.epcRating === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>` : ''}
+        ${item.key === 'eicr' ? field('c-next', 'Next one due, if sooner', 'date', comp.eicrNext) : ''}
       </div>` : ''}
       <div class="chips" role="group" aria-label="Your answer">
         ${item.kind === 'yes' ? answer('yes', 'Done', cur === true) + answer('no', 'Not done', cur === undefined) : ''}
@@ -2015,12 +2020,18 @@ document.addEventListener('DOMContentLoaded', function() {
         const v = s.querySelector('#c-date').value;
         const epc = s.querySelector('#c-epc');
         if (v && v > todayIso()) return sheetError(s, 'The date can’t be in the future.');
+        const next = s.querySelector('#c-next');
+        if (next && next.value && v && next.value <= v) return sheetError(s, 'The next one must be after the last one.');
         closeSheet();
         if (epc) updateCompliance('epcRating', epc.value);
+        if (next) updateCompliance('eicrNext', v ? next.value : '');
         updateCompliance(key, v);
       };
+      // A new check starts afresh: the old report's next test date doesn't carry over.
+      const when = s.querySelector('#c-date'), sooner = s.querySelector('#c-next');
+      if (sooner) when.onchange = () => { if (sooner.value === (comp.eicrNext || '')) sooner.value = ''; };
       const clear = s.querySelector('#c-clear');
-      if (clear) clear.onclick = () => { closeSheet(); updateCompliance(key, ''); };
+      if (clear) clear.onclick = () => { closeSheet(); if (key === 'eicr') updateCompliance('eicrNext', ''); updateCompliance(key, ''); };
     });
   }
 
@@ -2694,7 +2705,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
       <h2>2. On move-in day</h2>
       <ul>
-        ${alarms ? `<li>${box(alarms.status === 'ok')} ${esc(alarms.label)} tested and working: ${esc(alarms.hint)} (tenant initials: ______)</li>` : ''}
+        ${alarms ? `<li>☐ ${esc(alarms.label)} tested and working: ${esc(alarms.hint)} (tenant initials: ______)</li>` : ''}
         <li>☐ Inventory below completed and signed by both</li>
         <li>☐ Meter readings taken (below)</li>
         <li>☐ Keys handed over (below)</li>
@@ -2848,6 +2859,16 @@ document.addEventListener('DOMContentLoaded', function() {
         answers.rent = overlay.querySelector('#wz-rent').value;
         answers.nation = overlay.querySelector('#wz-nation').value;
       } else if (step === 1) {
+        // A last check can't be in the future: say so, rather than show it as up to date.
+        const future = dates().map(i => overlay.querySelector('#wz-' + i.key))
+          .filter(el => { const na = overlay.querySelector('#wz-na-' + el.id.slice(3)); const bad = el.value > todayIso() && !(na && na.checked); el.classList.toggle('invalid', bad); return bad; });
+        if (future.length) {
+          let msg = overlay.querySelector('.sheet-error');
+          if (!msg) { msg = document.createElement('p'); msg.className = 'sheet-error'; msg.setAttribute('role', 'alert'); }
+          msg.textContent = 'This date is in the future. Enter the date of the last check.';
+          future[0].after(msg); future[0].focus();
+          return;
+        }
         dates().forEach(i => {
           const v = overlay.querySelector('#wz-' + i.key).value;
           const na = overlay.querySelector('#wz-na-' + i.key);

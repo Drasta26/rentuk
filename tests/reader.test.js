@@ -114,3 +114,29 @@ test('backups keep the link from a cost or payment to its document', () => {
   const r = validateBackup({ expenses: [{ id: 1, amount: 5, docId: 'doc_1' }, { id: 2, amount: 5, docId: '<b>' }], payments: [{ id: 'p', propertyId: 'a', date: '2026-12-01', amount: 5, docId: 'doc_2' }] });
   assert.equal(r.data.expenses[0].docId, 'doc_1'); assert.equal('docId' in r.data.expenses[1], false); assert.equal(r.data.payments[0].docId, 'doc_2');
 });
+
+test('mortgage statement: the interest, never the payments or the balance', () => {
+  const r = read('Sample Buy to Let\nAnnual mortgage statement\nStatement date 31 March 2026\nInterest rate 4.50%\nInterest charged £6,120.55\nTotal payments £9,840.00\nBalance outstanding £142,300.10');
+  assert.equal(r.category, 'mortgage'); assert.equal(r.amount, 6120.55); assert.deepEqual(r.notes, ['mortgage']);
+  // Monthly lines and a total: the total. Monthly lines alone, or none: left for the landlord to fill in.
+  assert.equal(read('Mortgage statement\n1 Jan 2026 Interest £500.10\n1 Feb 2026 Interest £501.20\nTotal interest £1,001.30\nTotal payments £2,000.00').amount, 1001.3);
+  assert.equal(read('Mortgage statement\n1 Jan 2026 Interest £500.10\n1 Feb 2026 Interest £501.20\nTotal payments £2,000.00').amount, null);
+  assert.equal(read('Mortgage statement\nTotal payments £9,840.00').amount, null);
+});
+
+test('a refund or credit note is only filed; refund small print changes nothing', () => {
+  const r = read('Aqua Plumbing Ltd\nCREDIT NOTE CN19\nDate: 20/11/2026\nRefund against invoice 2231\nTotal credit £44.00');
+  assert.equal(r.type, 'invoice'); assert.equal(r.keepOnly, true); assert.deepEqual(r.notes, ['refund']);
+  assert.equal(read("Payment received\nYou've been refunded £44.00\nExample Roofing\n1 Dec 2026").keepOnly, true);
+  for (const small of ['Refunds within 30 days with this receipt', 'If we agree, a credit note will be issued', 'Total credit card £44.00', 'No refund without a receipt'])
+    assert.equal(read('Example Tools\nReceipt\n1 Dec 2026\nTotal £44.00\n' + small).keepOnly, false, small);
+});
+
+test('electrical report: the inspection date and the next test date are told apart', () => {
+  const eicr = (done, next) => read(`Electrical Installation Condition Report\nDate of inspection: ${done}\nOverall assessment: SATISFACTORY\nRecommended next inspection by: ${next}`);
+  let r = eicr('3 March 2025', '3 March 2027');
+  assert.equal(r.date, '2025-03-03'); assert.equal(r.next, '2027-03-03');
+  r = eicr('3 March 2020', '3 March 2025'); // already past
+  assert.equal(r.date, '2020-03-03'); assert.equal(r.next, '2025-03-03');
+  assert.equal(read('Electrical Installation Condition Report\nDate of inspection: 3 March 2025').next, '');
+});

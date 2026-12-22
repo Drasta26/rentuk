@@ -362,6 +362,79 @@ for (const size of [{ width: 390, height: 844 }, { width: 393, height: 660 }, { 
   });
 }
 
+// The backup reminder (or any bar) must never cover the + button or Next; closing it gives the space back.
+for (const size of [{ width: 390, height: 844 }, { width: 393, height: 660 }, { width: 320, height: 568 }]) {
+  await step(`the backup bar leaves + and Next clear (${size.width}x${size.height})`, async () => {
+    const rows = [...Array(30)].map((_, i) => i);
+    const t = await open('index.html', size, seed({
+      properties: [{ id: 'p1', name: 'Test house', nation: 'england', tenant: { name: 'Jo', rentAmount: '900', rentFrom: '2026-05-01' }, compliance: {} }],
+      expenses: rows.map(i => ({ id: 'x' + i, propertyId: 'p1', date: '2026-12-01', amount: 10, description: 'cost ' + i, category: 'repairs' }))
+    }));
+    const bar = t.page.locator('#backup-nudge');
+    await bar.waitFor();
+    await tab(t.page, 'Money');
+    await t.page.click('[data-money="expenses"]');
+    await t.page.waitForTimeout(400); // the lists re-fit to the new space
+    const box = async sel => t.page.locator(sel).boundingBox();
+    const top = (await bar.boundingBox()).y, fab = await box('.fab'), next = await box('[data-page="expenses"][data-dir="1"]');
+    assert.ok(fab.y + fab.height <= top, '+ is above the bar');
+    assert.ok(next.y + next.height <= fab.y, 'Next is above +');
+    if (process.env.SHOTS) await t.page.screenshot({ path: join(process.env.SHOTS, `${size.width}-bar.png`) });
+    assert.deepEqual(await walkList(t.page, 'expenses', '#main .list .row strong'), rows.map(i => 'cost ' + i));
+    await t.page.click('.fab');
+    await t.page.locator('.sheet').waitFor();
+    await t.page.click('.sheet-close');
+    await t.page.click('#backup-nudge .pwa-close');
+    await t.page.waitForTimeout(400);
+    assert.ok((await box('.fab')).y > fab.y, '+ drops back once the bar is closed');
+    assert.deepEqual(t.problems, []);
+    await t.ctx.close();
+  });
+}
+
+await step('setup refuses a last check in the future and says why', async () => {
+  const t = await open('index.html?setup', { width: 320, height: 568 });
+  await t.page.fill('#wz-name', 'Test house');
+  await t.page.click('.wizard-next');
+  await t.page.fill('#wz-gas', '2028-03-01');
+  await t.page.click('.wizard-next');
+  assert.match(await t.page.locator('.wizard .sheet-error').innerText(), /in the future/);
+  assert.ok(await t.page.locator('#wz-gas').isVisible(), 'still on the same step');
+  if (process.env.SHOTS) await t.page.screenshot({ path: join(process.env.SHOTS, 'wizard-future.png') });
+  await t.page.fill('#wz-gas', '2026-03-01');
+  await t.page.click('.wizard-next');
+  await t.page.locator('.yn').first().waitFor();
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
+await step('an electrical check can carry a sooner next test, and clearing the check clears it', async () => {
+  const t = await open('index.html', undefined, seed({ rentukLastBackup: String(Date.parse('2026-12-18')),
+    properties: [{ id: 'p1', name: 'Test house', nation: 'england', compliance: { eicr: '2025-03-03' } }] }));
+  const saved = () => t.page.evaluate(() => JSON.parse(localStorage.getItem('properties'))[0].compliance);
+  const row = t.page.locator('#main .check-row').filter({ hasText: 'Electrical' }).first();
+  await tab(t.page, 'Checks');
+  await row.click();
+  await t.page.fill('#c-next', '2025-01-01');
+  await t.page.click('.sheet .btn-primary, .sheet [type="submit"], .sheet #c-save');
+  assert.match(await t.page.locator('.sheet .sheet-error').innerText(), /after the last one/);
+  await t.page.fill('#c-next', '2027-01-20');
+  if (process.env.SHOTS) await t.page.screenshot({ path: join(process.env.SHOTS, 'eicr.png') });
+  await t.page.click('.sheet .btn-primary, .sheet [type="submit"], .sheet #c-save');
+  assert.equal((await saved()).eicrNext, '2027-01-20');
+  assert.match(await row.innerText(), /20 Jan(uary)? 2027|Expiring soon/i);
+  await row.click();
+  await t.page.fill('#c-date', '2026-12-01');
+  await t.page.locator('#c-date').dispatchEvent('change');
+  assert.equal(await t.page.inputValue('#c-next'), '', 'a new check does not keep the old next date');
+  await t.page.click('.sheet-close');
+  await row.click();
+  await t.page.click('#c-clear');
+  assert.deepEqual(await saved(), {});
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
 const leaving = { id: 'p1', name: 'Test house', nation: 'england',
   tenant: { name: 'Old Tenant', leaseStart: '2026-04-06', rentAmount: '1000', rentFrom: '2026-04-06', rentDueDay: 6 },
   compliance: { gas: '2026-09-01', deposit: true, alarms: true, rightToRent: true, rraInfo: true, legionella: true } };

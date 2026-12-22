@@ -43,7 +43,20 @@
     close.addEventListener('click', () => bar.remove());
     bar.appendChild(close);
     document.body.appendChild(bar);
+    makeRoom();
   }
+  // While a bar shows, the + button and the end of each list sit above it (see --bar in style.css).
+  let barSpace = 0;
+  function makeRoom() {
+    const bar = document.querySelector('.pwa-bar');
+    const space = bar ? Math.ceil(bar.getBoundingClientRect().height) + 20 : 0;
+    if (space === barSpace) return;
+    barSpace = space;
+    document.documentElement.style.setProperty('--bar', space + 'px');
+    window.dispatchEvent(new Event('resize')); // the app fits its lists to the new space
+  }
+  new MutationObserver(makeRoom).observe(document.body, { childList: true });
+  window.addEventListener('resize', makeRoom); // a turned phone can wrap the bar's text differently
   window.RentUKPwa = { showBar, version: PAGE_VERSION };
 
   // Install help: Home's "Add" card and the setup wizard's iPhone note use these.
