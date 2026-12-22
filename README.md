@@ -4,7 +4,7 @@ A simple, private property-management app for UK landlords. Your property data s
 
 ## What it does
 - **Home:** a ranked "Needs you" list (overdue rent, urgent repairs, expired or missing checks, deposit deadlines, dates due) with rent, repairs and checks at a glance; switch between one property and the whole portfolio.
-- **Rent:** record payments as they arrive; see what was due, what was received, arrears and the oldest unpaid month. Actual figures are always kept apart from estimates.
+- **Rent:** record payments as they arrive; see what was due, what was received, arrears and the oldest unpaid month. Actual figures are always kept apart from estimates. In England, **Raise the rent** works out the earliest date a new rent can start and links to the official form.
 - **Checks:** legal duties and good practice for the property's nation (England, Wales, Scotland or Northern Ireland), from official sources, with honest statuses: up to date, expiring soon, expired, action required, not applicable, unable to verify. A guide, not legal advice.
 - **Tenancy and deposit:** tenant, rent and deposit details; the deposit cap and protection deadline for each nation; end a tenancy and keep its history.
 - **Repairs:** log issues, priority, status, contractor, quote and cost; finished repairs add their cost automatically.

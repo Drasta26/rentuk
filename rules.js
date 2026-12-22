@@ -195,7 +195,15 @@
     }
   };
 
-  const RentUKRules = { VERIFIED, NATION_RULES };
+  // Raising the rent on a private (assured periodic) tenancy in England. Read on GOV.UK on 22 December 2026.
+  // The rent increase helper uses these numbers; `url` is watched daily like every other source.
+  const RENT_INCREASE = {
+    verified: '22 December 2026', noticeMonths: 2, gapMonths: 12, form: 'Form 4A',
+    url: 'https://www.gov.uk/guidance/renting-out-your-property-guidance-for-landlords-and-letting-agents/rent-increases',
+    formPage: { url: 'https://www.gov.uk/guidance/assured-tenancy-forms-for-privately-rented-properties-from-1-may-2026' }
+  };
+
+  const RentUKRules = { VERIFIED, NATION_RULES, RENT_INCREASE };
   if (typeof module !== 'undefined' && module.exports) module.exports = RentUKRules;
   else root.RentUKRules = RentUKRules;
 })(typeof window !== 'undefined' ? window : globalThis);

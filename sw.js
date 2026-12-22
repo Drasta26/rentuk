@@ -1,7 +1,7 @@
 // RentUK service worker: keeps a copy of the app's own files so it opens offline.
 // It never sees user data (that stays in localStorage) and never contacts other servers.
 // Bump VERSION on every release so installed apps pick up the new files.
-const VERSION = '2026-12-22.3';
+const VERSION = '2026-12-22.5';
 const CACHE = 'rentuk-' + VERSION;
 // The document reader (about 9 MB) is fetched the first time a document is added, then kept across releases.
 // Bump this only when a file in reader/ changes.

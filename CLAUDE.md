@@ -221,3 +221,9 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - `reader.js`: `understand()` is plain logic (tests/reader.test.js); `readFile()` uses pdf.js for PDFs with text and Tesseract (English) for photos and scans, all self-hosted in `reader/` (sources and licences in its README). About 9 MB, loaded only on first use, kept by `sw.js` in `rentuk-reader-1` across releases. No CSP change, no new hosts, nothing sent. Never send a document to the relay or any AI service without the owner's yes and a privacy-notice change.
 - Costs and payments filled in this way carry `docId` ("See the document"); it survives backup and restore, though the files themselves are still not in the backup.
 - Limits: needs Safari/iOS 16.4+ or a current Chrome, Edge or Firefox (older: fill in by hand). HEIC photos open on Apple devices only. Handwriting and crumpled receipts often fail. Tested in Chromium with made-up files, not on a real phone.
+
+## Rent increase helper (22 Dec 2026, version 2026-12-22.5)
+- Money → Rent → "Raise the rent" (`raiseRentSheet`), England only. `earliestRentRise` in lib.js takes the latest of: notice day plus 2 months, tenancy start plus a year, last increase plus a year; then the next first day of a rental month. Numbers and sources are in `RENT_INCREASE` (rules.js), and its GOV.UK page is watched daily.
+- The law's test is 52 weeks (53 in some years, to stay near the anniversary of the first increase). RentUK uses a full year, which is never earlier. Do not shorten it to 52 weeks.
+- It only adds two dates (last day to give the notice, new rent starts). It never sends a notice, fills in the official form, or changes the recorded rent: the landlord does that under Tenancy → Rent once the new rent applies, because a tenant can challenge it.
+- Not covered: Wales, Scotland and Northern Ireland (different rules), rent not paid monthly, and whether the new rent is a fair market rent.
