@@ -860,6 +860,51 @@ await step('the phone Back button closes the form, then goes Home, then leaves',
   await t.ctx.close();
 });
 
+await step('a repeating cost is entered once, fills in what is due, and can be changed, skipped and stopped', async () => {
+  const t = await open('index.html', { width: 320, height: 568 }, seed({
+    rentukLastBackup: String(Date.parse('2026-12-18')),
+    properties: [{ id: 'p1', name: 'Test house', nation: 'england', tenant: null, compliance: {} }]
+  }));
+  const costs = () => kept(t.page, 'expenses');
+  const openNewest = async () => { await t.page.locator('[data-action="expense"]').first().click(); };
+  await tab(t.page, 'Money');
+  await t.page.click('[data-money="expenses"]');
+  await t.page.click('[data-action="add-expense"]');
+  await t.page.fill('#x-desc', 'Mortgage interest');
+  await t.page.fill('#x-amount', '412.50');
+  await t.page.fill('#x-date', '2026-10-05');
+  await t.page.selectOption('#x-repeat', 'monthly');
+  assert.match(await t.page.locator('#x-next').innerText(), /Adds 2 more up to today\. Next one: 5 Jan 2027/);
+  await t.page.click('#x-save');
+  assert.deepEqual((await costs()).map(e => e.date), ['2026-10-05', '2026-11-05', '2026-12-05']);
+  assert.match(await t.page.locator('#main').innerText(), /repeats monthly/);
+  // Paid two days early this month: the plan does not move, and the new amount is used next time.
+  await openNewest();
+  await t.page.fill('#x-date', '2026-12-03');
+  await t.page.fill('#x-amount', '420');
+  await t.page.click('#x-save');
+  assert.equal((await costs()).length, 3);
+  await t.page.clock.setFixedTime(new Date('2027-01-06T10:00:00'));
+  await t.page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await t.page.waitForTimeout(300);
+  let list = await costs();
+  assert.deepEqual([list.length, list[3].date, list[3].amount], [4, '2027-01-05', 420]);
+  assert.match(await t.page.locator('#main').innerText(), /Added for you: 1 repeating cost\./);
+  await openNewest();
+  await t.page.click('#x-del');
+  assert.match(await t.page.locator('.sheet').innerText(), /carries on from 5 Feb 2027/);
+  await t.page.click('#cd-yes');
+  await openNewest();
+  await t.page.check('#x-all');
+  await t.page.fill('#x-amount', '400');
+  await t.page.selectOption('#x-repeat', '');
+  await t.page.click('#x-save');
+  list = await costs();
+  assert.deepEqual([list.length, list.every(e => e.amount === 400), list.some(e => e.repeat)], [3, true, false]);
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
 await step('chat sends only the question and the nation', async () => {
   const t = await open('index.html?demo');
   await tab(t.page, 'Ask');

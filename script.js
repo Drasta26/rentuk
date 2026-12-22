@@ -518,7 +518,8 @@ document.addEventListener('DOMContentLoaded', function() {
       if (moneyView === 'expenses') {
         const list = expenses.filter(e => e.propertyId === p.id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
         return `${seg}${FAB_COST}
-          ${list.length ? pager('expenses', list, costRow) : '<p class="empty">No costs yet. Add repairs, insurance or fees and they count towards your tax estimate.</p>'}`;
+          ${list.length ? pager('expenses', list, costRow) : '<p class="empty">No costs yet. Add repairs, insurance or fees and they count towards your tax estimate.</p>'}
+          ${repeatsNote(p)}`;
       }
       return `${seg}${rentView(p)}`;
     },
@@ -1130,9 +1131,10 @@ document.addEventListener('DOMContentLoaded', function() {
   const costRow = e => `
     <button class="row" data-action="expense" data-id="${esc(e.id)}">
       ${chip(Object.hasOwn(CATEGORY, e.category) ? CATEGORY[e.category][0] : 'sparkle', 'sky', 'ichip-sm')}
-      <span class="row-text"><strong>${esc(e.description)}</strong><small>${esc(ukDate(e.date))}</small></span>
+      <span class="row-text"><strong>${esc(e.description)}</strong><small>${esc(ukDate(e.date))}${e.repeat ? ` · repeats ${e.repeat}` : ''}</small></span>
       <span class="amount">${money2(e.amount)}</span>
     </button>`;
+  const REPEAT_WORD = { monthly: 'every month', quarterly: 'every 3 months', yearly: 'every year' };
 
   const FAB_COST = `<button class="fab" data-action="add-expense" aria-label="Add a cost">${ICON.plus}</button>`;
   // Each category falls in one HMRC SA105 box (RentUKLib.sa105Box). Keys are saved with each cost: never rename one.
@@ -1282,8 +1284,24 @@ document.addEventListener('DOMContentLoaded', function() {
   const field = (id, label, type, value, extra = '') =>
     `<label class="field" for="${id}"><span>${label}</span><input id="${id}" type="${type}" value="${esc(value == null ? '' : value)}" ${extra}></label>`;
 
+  // Add the repeating costs that have fallen due since RentUK was last open. The landlord is told on the Costs screen.
+  let repeatsAdded = [];
+  function addRepeats() {
+    const r = RentUKLib.addDueRepeats(expenses, todayIso(), new Set(properties.filter(p => p.letEnded).map(p => p.id)));
+    expenses = r.list;
+    return r.added;
+  }
+  function repeatsNote(p) {
+    const n = repeatsAdded.filter(id => expenses.some(e => e.id === id && e.propertyId === p.id)).length;
+    return n ? `<p class="fine keep">Added for you: ${n} repeating ${n === 1 ? 'cost' : 'costs'}. If the amount changed, edit the newest one.</p>` : '';
+  }
+
   function expenseSheet(p, existing) {
     let cat = existing ? existing.category : 'repairs';
+    const series = existing ? RentUKLib.seriesOf(expenses, existing) : [], others = series.length - 1;
+    const newest = RentUKLib.newestOf(series), carrier = series.find(e => e.repeat);
+    // Only the newest of a series sets what happens next. One-off repair costs belong to the repair and never repeat.
+    const canRepeat = !p.letEnded && (!existing || (!existing.issueId && (carrier ? carrier === existing : newest === existing)));
     // A finished repair's cost: the two are one record to the landlord, so a change here changes the repair as well.
     const repair = existing && existing.issueId ? issues.find(i => i.id === existing.issueId) : null;
     openSheet(existing ? 'Cost' : 'Add a cost', `
@@ -1295,6 +1313,10 @@ document.addEventListener('DOMContentLoaded', function() {
       <div class="chips" role="group" aria-label="Category">
         ${Object.entries(CATEGORY).map(([k, [ic, label]]) => `<button class="chip ${k === cat ? 'on' : ''}" data-cat="${k}" aria-pressed="${k === cat}">${ICON[ic]}${label}</button>`).join('')}
       </div>
+      ${canRepeat ? `<label class="field field-inline" for="x-repeat"><span>Repeats</span><select id="x-repeat"><option value="">Never</option>${Object.entries(REPEAT_WORD)
+        .map(([k, w]) => `<option value="${k}" ${existing && existing.repeat === k ? 'selected' : ''}>${w[0].toUpperCase() + w.slice(1)}</option>`).join('')}</select></label>
+      <p class="fine" id="x-next" hidden></p>` : carrier ? '<p class="fine">An earlier one of a repeating cost. Open the newest one to change or stop the repeat.</p>' : ''}
+      ${others > 0 ? `<label class="check-line" for="x-all"><input id="x-all" type="checkbox"><span>Do this to all ${series.length} of these costs</span></label>` : ''}
       ${existing && !repair ? moveField('x-prop', existing) : ''}
       ${repair ? `<p class="fine">This is the cost of the repair “${esc(repair.title)}”. Changes here update the repair too.</p>` : ''}
       ${existing ? docLink(existing) : `<button class="link-btn" id="x-doc">${ICON.doc}Fill in from a receipt or invoice</button>`}
@@ -1308,11 +1330,34 @@ document.addEventListener('DOMContentLoaded', function() {
       });
       if (!existing) s.querySelector('#x-doc').onclick = () => docSheet(p, 'invoice');
       wireDocLink(s, p, existing);
-      if (existing) s.querySelector('#x-del').onclick = () => confirmDelete('Delete this cost?', `${existing.description}, ${money2(existing.amount)}, will be removed from your costs and tax figures.${repair ? ' The repair itself stays, with no cost.' : ''} This can’t be undone.`, () => {
-        expenses = expenses.filter(x => x !== existing);
-        if (repair) repair.cost = null;
-        saveData(); render();
-      }, () => expenseSheet(p, existing));
+      const forAll = () => others > 0 && s.querySelector('#x-all').checked;
+      const repeatEl = s.querySelector('#x-repeat'), dateEl = s.querySelector('#x-date');
+      // What saving will do: the dates already due are added straight away, so say how many before the landlord saves.
+      const plan = () => {
+        const repeat = repeatEl ? repeatEl.value : '', date = dateEl.value;
+        if (!repeat || !date) return null;
+        // A payment that went out a day or two off its usual date must not move the whole plan.
+        const keep = existing && existing.repeat === repeat && (others > 0 || existing.date === date);
+        const day = keep ? existing.repeatDay : Number(date.slice(8));
+        return { repeat, keep, ...RentUKLib.repeatDates(keep ? existing.nextOn : RentUKLib.nextRepeat(date, repeat, day), repeat, day, todayIso()) };
+      };
+      const showPlan = () => {
+        const el = s.querySelector('#x-next'), r = plan();
+        if (!el) return;
+        el.hidden = !r || dateEl.value > todayIso();
+        if (r) el.textContent = r.due.length > RentUKLib.REPEAT_MAX ? 'That start date is too long ago to repeat from.'
+          : `${r.due.length ? `Adds ${r.due.length} more up to today. ` : ''}Next one: ${ukDate(r.next)}.`;
+      };
+      if (repeatEl) { repeatEl.onchange = showPlan; dateEl.addEventListener('change', showPlan); showPlan(); }
+      if (existing) s.querySelector('#x-del').onclick = () => {
+        const all = forAll(), gone = all ? series : [existing];
+        const after = !carrier ? '' : all ? ' It stops repeating.' : others > 0 ? ` The repeat carries on from ${ukDate(carrier.nextOn)}.` : ' It stops repeating.';
+        confirmDelete(all ? `Delete all ${gone.length} costs?` : 'Delete this cost?', `${existing.description}, ${all ? `${gone.length} costs adding up to ${money2(gone.reduce((a, e) => a + e.amount, 0))}` : money2(existing.amount)}, will be removed from your costs and tax figures.${repair ? ' The repair itself stays, with no cost.' : ''}${after} This can’t be undone.`, () => {
+          expenses = RentUKLib.removeCosts(expenses, gone);
+          if (repair) repair.cost = null;
+          saveData(); render();
+        }, () => expenseSheet(p, existing));
+      };
       s.querySelector('#x-save').onclick = () => {
         const description = s.querySelector('#x-desc').value.trim();
         const amount = Math.round(parseFloat(s.querySelector('#x-amount').value) * 100) / 100;
@@ -1320,12 +1365,19 @@ document.addEventListener('DOMContentLoaded', function() {
         if (!description || Number.isNaN(amount) || !date) return sheetError(s, 'Add what it was, the amount and the date.');
         if (!(amount > 0)) return sheetError(s, 'The amount must be more than £0. For a refund, lower the cost it belongs to.');
         if (date > todayIso()) return sheetError(s, 'The date can’t be in the future. Add the cost once you have paid it.');
-        if (existing) {
-          Object.assign(existing, { description, amount, date, category: cat });
+        const r = plan();
+        if (r && r.due.length > RentUKLib.REPEAT_MAX) return sheetError(s, 'That start date is too long ago to repeat from. Choose a later one.');
+        const cost = existing || { id: Date.now(), propertyId: p.id };
+        Object.assign(cost, { description, amount, date, category: cat });
+        if (!existing) expenses.push(cost);
+        else {
           if (repair) Object.assign(repair, { cost: amount, doneOn: date });
+          if (forAll()) series.forEach(e => { if (e !== existing) { Object.assign(e, { description, amount, category: cat }); moveTo(s, '#x-prop', e); } });
           moveTo(s, '#x-prop', existing);
         }
-        else expenses.push({ id: Date.now(), date, description, amount, category: cat, propertyId: p.id });
+        if (repeatEl && !r) RentUKLib.stopRepeat(cost);
+        else if (r && !r.keep) RentUKLib.setRepeat(cost, r.repeat);
+        addRepeats();
         saveData(); closeSheet(); moneyView = 'expenses'; screen = 'money'; render();
       };
     });
@@ -1610,6 +1662,7 @@ document.addEventListener('DOMContentLoaded', function() {
     openSheet('Sold or no longer let?', `
       <p class="story"><strong>${esc(p.name)}</strong> moves to “No longer let” in your property list and stops asking for checks. Its rent, costs, repairs and documents stay, so your tax figures are still right.</p>
       ${p.tenant ? '<p class="story">The tenancy in RentUK ends on the same day. If the tenant left earlier, end the tenancy first.</p>' : ''}
+      ${expenses.some(e => e.propertyId === p.id && e.repeat) ? '<p class="story">Its repeating costs stop. You can still add costs by hand.</p>' : ''}
       ${field('le-date', 'Last day it was let', 'date', todayIso(), `max="${todayIso()}"`)}
       <div class="sheet-actions"><button class="btn btn-quiet" id="le-no">Cancel</button><button class="btn" id="le-yes">Keep records and stop</button></div>`, s => {
       s.querySelector('#le-no').onclick = () => propertySheet(p);
@@ -1618,6 +1671,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (on > todayIso()) return sheetError(s, 'The date can’t be in the future.');
         if (p.tenant && p.tenant.leaseStart && on < p.tenant.leaseStart) return sheetError(s, `That is before the tenancy started (${ukDate(p.tenant.leaseStart)}).`);
         Object.assign(p, RentUKLib.endTenancy(p, on, 'ten_' + Date.now()), { letEnded: on });
+        expenses.filter(e => e.propertyId === p.id).forEach(RentUKLib.stopRepeat);
         currentPropertyId = (activeProperties()[0] || p).id;
         Object.keys(pageAt).forEach(k => delete pageAt[k]);
         saveData(); closeSheet(); screen = 'home'; render(true);
@@ -2192,14 +2246,26 @@ document.addEventListener('DOMContentLoaded', function() {
     aobReminders = asList(readJson(store, 'aobReminders', []), []);
     payments = asList(readJson(store, 'payments', []), []);
     issues = asList(readJson(store, 'issues', []), []);
-    fixRentStart();
     documents = asList(readJson(store, 'documents', []), []);
+    catchUp(); // last, because it may save every list
   }
 
+  // A phone keeps the app open in the background for days. Coming back on a new day reads the saved data again,
+  // which also adds any repeating cost that has fallen due. Never while a form, setup or the chat is open.
+  let dayLoaded = '';
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden || isDemo || storageMissing || storageWarned || dayLoaded === todayIso() || openLayer()) return;
+    loadLocalData(); render(true);
+  });
+
+  // Run after loading or restoring: add repeating costs that are due, then tidy older records.
   // Tenancies saved before rent tracking existed have no start date. Start tracking today (saved, so it never
   // moves) rather than from an old lease start, which would show years of false arrears.
-  function fixRentStart() {
-    let changed = false;
+  function catchUp() {
+    dayLoaded = todayIso();
+    const due = addRepeats();
+    repeatsAdded = [...repeatsAdded, ...due.map(e => e.id)];
+    let changed = due.length > 0;
     properties.forEach(p => {
       const t = p && p.tenant;
       if (t && parseFloat(t.rentAmount) > 0 && !t.rentFrom) { t.rentFrom = todayIso(); changed = true; }
@@ -2432,7 +2498,7 @@ document.addEventListener('DOMContentLoaded', function() {
     documents = d.documents || [];
     const keep = new Set(documents.map(x => String(x.id)));
     before.filter(x => !keep.has(String(x.id))).forEach(x => fileStore() && fileStore().remove(x.id).catch(() => {}));
-    fixRentStart();
+    catchUp();
     // Say "restored" only once it is really saved; saveLocalData() explains if it could not be.
     storageWarned = false;
     const saved = saveLocalData();

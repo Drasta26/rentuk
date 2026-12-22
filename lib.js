@@ -711,7 +711,8 @@
       ['demo_oak', 'Landlord insurance', 380, 'insurance', 150],
       ['demo_station', 'Deep clean between tenants', 180, 'other', 35]
     ].map(([propertyId, description, amount, category, n], i) =>
-      ({ id: 9000 + i, date: inYear(n), description, amount, category, propertyId }));
+      ({ id: 9000 + i, date: inYear(n), description, amount, category, propertyId }))
+      .map(e => e.category === 'insurance' ? setRepeat(e, 'yearly') : e);
     const reminders = [
       { id: 1, name: 'Gas Safety Check', dueDate: addDays(todayIso, 15), type: 'gas', completed: false, propertyId: null },
       { id: 4, name: 'Insurance Renewal', dueDate: addDays(todayIso, 25), type: 'insurance', completed: false, propertyId: null }
@@ -777,6 +778,12 @@
     };
   }
 
+  // A repeat is kept only when every part of it makes sense; otherwise the cost stays as a one-off.
+  function cleanRepeat(e) {
+    const day = Number(e.repeatDay);
+    return typeof e.repeat === 'string' && Object.hasOwn(REPEATS, e.repeat) && isSafeId(e.series) && String(e.series).length <= SERIES_MAX && date(e.date) && date(e.nextOn) && e.nextOn > e.date && Number.isInteger(day) && day >= 1 && day <= 31
+      ? { repeat: e.repeat, repeatDay: day, nextOn: e.nextOn } : {};
+  }
   // Check and clean an imported backup. Unknown fields are dropped and
   // records with unsafe IDs are skipped, so a crafted file cannot inject script.
   function validateBackup(raw) {
@@ -801,7 +808,8 @@
     if (exps) data.expenses = exps
       .map(e => ({ id: e.id, date: date(e.date), description: text(e.description),
         amount: parseFloat(e.amount), category: text(e.category), propertyId: idOrNull(e.propertyId),
-        ...(isSafeId(e.issueId) ? { issueId: e.issueId } : {}), ...(isSafeId(e.docId) ? { docId: e.docId } : {}) }))
+        ...(isSafeId(e.issueId) ? { issueId: e.issueId } : {}), ...(isSafeId(e.docId) ? { docId: e.docId } : {}),
+        ...(isSafeId(e.series) && String(e.series).length <= SERIES_MAX ? { series: e.series } : {}), ...cleanRepeat(e) }))
       .filter(e => Number.isFinite(e.amount));
     if (rems) data.reminders = rems.map(r => ({
       id: r.id, name: text(r.name), dueDate: date(r.dueDate), type: text(r.type),
@@ -936,13 +944,65 @@
     return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(String(locked.iv)) }, key, unb64(String(locked.data))));
   }
 
+  // ---- Repeating costs ----
+  // The newest cost of a series carries the plan: `repeat` (how often), `nextOn` (date of the next one) and `repeatDay`
+  // (day of the month it was set up on, so 31 Jan gives 28 Feb, then 31 Mar). `series` links the costs together.
+  // Costs are only ever added up to today, never ahead, so the tax figures hold nothing that has not been paid yet.
+  const REPEATS = { monthly: 1, quarterly: 3, yearly: 12 };
+  const SERIES_MAX = 40; // leaves room for a date, as each copy's id is its series plus its date
+  const REPEAT_MAX = 100; // most costs one repeat may add at once (about eight years of monthly ones)
+  function nextRepeat(fromIso, repeat, day) {
+    const first = addMonths(fromIso.slice(0, 8) + '01', REPEATS[repeat]);
+    const last = Number(addDays(addMonths(first, 1), -1).slice(8));
+    return first.slice(0, 8) + String(Math.min(day || Number(fromIso.slice(8)), last)).padStart(2, '0');
+  }
+  // Dates that fall due up to today (one more than REPEAT_MAX means too many), and the one after them.
+  function repeatDates(nextOn, repeat, day, todayIso) {
+    const due = [];
+    let next = nextOn;
+    while (next <= todayIso && due.length <= REPEAT_MAX) { due.push(next); next = nextRepeat(next, repeat, day); }
+    return { due, next };
+  }
+  function setRepeat(cost, repeat) {
+    if (!Object.hasOwn(REPEATS, repeat)) return stopRepeat(cost);
+    const repeatDay = Number(cost.date.slice(8));
+    return Object.assign(cost, { repeat, repeatDay, nextOn: nextRepeat(cost.date, repeat, repeatDay), series: cost.series || `s${cost.id}`.replace(/[^\w-]/g, '').slice(0, SERIES_MAX) });
+  }
+  function stopRepeat(cost) { delete cost.repeat; delete cost.repeatDay; delete cost.nextOn; return cost; }
+  const seriesOf = (expenses, cost) => cost && cost.series ? expenses.filter(e => e.series === cost.series) : cost ? [cost] : [];
+  // Add every repeat that has fallen due. `skip` is a Set of property ids whose costs do not repeat (no longer let).
+  function addDueRepeats(expenses, todayIso, skip = new Set()) {
+    const list = expenses.slice(), added = [];
+    expenses.filter(e => e.repeat && e.nextOn && !skip.has(e.propertyId)).forEach(e => {
+      const { repeat, repeatDay, series } = e;
+      const { due, next } = repeatDates(e.nextOn, repeat, repeatDay, todayIso);
+      if (!due.length || due.length > REPEAT_MAX) return;
+      const copies = due.map(date => ({ id: `${series}_${date}`, date, description: e.description, amount: e.amount, category: e.category, propertyId: e.propertyId, series }))
+        .filter(c => !list.some(x => x.id === c.id));
+      stopRepeat(e);
+      Object.assign(copies[copies.length - 1] || e, { repeat, repeatDay, nextOn: next });
+      list.push(...copies); added.push(...copies);
+    });
+    return { list, added };
+  }
+  // Delete costs. If the one carrying the plan goes, the newest one left in its series takes it over.
+  function removeCosts(expenses, gone) {
+    const left = expenses.filter(e => !gone.includes(e));
+    gone.filter(e => e.repeat).forEach(({ repeat, repeatDay, nextOn, series }) => {
+      const heir = newestOf(left.filter(e => e.series === series));
+      if (heir) Object.assign(heir, { repeat, repeatDay, nextOn });
+    });
+    return left;
+  }
+  const newestOf = list => list.reduce((a, e) => !a || String(e.date) >= String(a.date) ? e : a, null);
+
   // Every phone number in the contact box (joint tenants often share it), up to four.
   function phonesIn(text) {
     const rest = String(text || '').replace(/[^\s,;]+@[^\s,;]+/g, ' ')
       .replace(/\s+(?=(?:0|\+)\d{9})/g, ', '); // two numbers with only a space between them
     return [...new Set((rest.match(/\+?\d[\d\s()-]{6,}\d/g) || []).map(n => n.replace(/[^\d+]/g, '')).filter(n => n.length <= 15))].slice(0, 4);
   }
-  const RentUKLib = { phonesIn, correctRent, nextRent, lastEnded, reopenTenancy, currentLedger, RENT_INCREASE: RULES.RENT_INCREASE, rentRises, earliestRentRise, tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, changeRent, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  const RentUKLib = { REPEATS, REPEAT_MAX, nextRepeat, repeatDates, setRepeat, stopRepeat, seriesOf, addDueRepeats, removeCosts, newestOf, phonesIn, correctRent, nextRent, lastEnded, reopenTenancy, currentLedger, RENT_INCREASE: RULES.RENT_INCREASE, rentRises, earliestRentRise, tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, changeRent, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, mtdTotals, buildXlsx, crc32, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 
