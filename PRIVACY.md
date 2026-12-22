@@ -8,7 +8,7 @@ Properties, tenants, rent payments, deposit details, repairs, checks, dates and 
 ## No tracking
 No accounts, cookies, adverts or trackers, and no analytics code in the app. The browser's own storage is used only to make the app work.
 
-The app's pages are delivered by GitHub and Cloudflare. Like any website host, they handle your internet (IP) address to send you the pages. Cloudflare counts visits on its own servers and shows us totals only, such as how many visits the site had. We cannot see who visited, and nothing you enter in the app is sent.
+The app's pages are delivered by GitHub and Cloudflare. Like any website host, they handle your internet (IP) address to send you the pages. Cloudflare counts visits on its own servers. We use the totals only and never try to find out who visited. Nothing you enter in the app is sent.
 
 ## If you use the chat
 Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example "Scotland") go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer.
