@@ -31,7 +31,7 @@ Double-click `index.html` (opens in the default browser), or run `python3 -m htt
 - Compliance Score (0-100) per property on the dashboard: 7 England checks (gas, EICR, EPC, deposit, alarms, Right to Rent, Renters' Rights Act information), editable inline, each linked to GOV.UK. Logic in `lib.js` (`complianceScore`).
 - 60-second setup wizard: opens on first launch and from "+ Add Property"; ends by showing the score.
 - Share card: 1080x1080 PNG of the score only (no names, addresses or tenant details), via the device share sheet or a download.
-- Tax year estimate (all properties): projected rent from lease dates, expenses or the £1,000 property allowance (whichever is bigger), tax at 20/40/45%, and a Making Tax Digital flag (£50k from Apr 2026, £30k from Apr 2027, £20k from Apr 2028, income before expenses). Checked on GOV.UK 30 Oct 2026. Not modelled: mortgage interest credit, other income, joint ownership, personal allowance.
+- Tax year estimate (all properties): projected rent from lease dates, expenses or the £1,000 property allowance (whichever is bigger), tax at 20/40/45%, and a Making Tax Digital flag (£50k from Apr 2026, £30k from Apr 2027, £20k from Apr 2028, income before expenses; start date corrected in 2026-12-22.4). Checked on GOV.UK 30 Oct 2026. Not modelled: mortgage interest credit, other income, joint ownership, personal allowance.
 - Delete all my data: More → Your data, typed DELETE confirmation; clears only the keys in `RentUKLib.DATA_KEYS` (other apps on the same github.io site are untouched), keeps the offline app cache.
 - Calendar export: certificate renewal dates and open reminders as an .ics file with a 14-day alert.
 - Tenant move-in pack: printable checklist (before move-in, move-in day, within 30 days), meters, keys, inventory and signatures; opens in a new window.
@@ -205,7 +205,7 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - "Sold or no longer let?" on the property details sheet sets `letEnded` (a date): the property leaves Home, checks and calendar but its records stay in the tax figures. It can be let again. Deleting is still possible and its warning points here.
 - "Restore a backup" is on the first screen. The demo no longer offers restore, and "restored" shows only when the data was saved.
 - New tests: `tests/tenancy-end.test.js`, and smoke steps that walk every list with Next at five screen sizes for all four nations.
-- Known and not changed: the backup reminder bar can cover Next and + until dismissed.
+- The backup reminder bar covering Next and + was fixed in 2026-12-22.4.
 
 ## Update button (22 Dec 2026, version 2026-12-22.1; owner: "the update button isn't appearing. That should appear")
 - Since 19 Nov 2026 updates had loaded silently, with no button. That reload could also interrupt the setup wizard or the chat, and a phone app kept open in the background could stay on the old version after one missed reload.
@@ -221,3 +221,12 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - `reader.js`: `understand()` is plain logic (tests/reader.test.js); `readFile()` uses pdf.js for PDFs with text and Tesseract (English) for photos and scans, all self-hosted in `reader/` (sources and licences in its README). About 9 MB, loaded only on first use, kept by `sw.js` in `rentuk-reader-1` across releases. No CSP change, no new hosts, nothing sent. Never send a document to the relay or any AI service without the owner's yes and a privacy-notice change.
 - Costs and payments filled in this way carry `docId` ("See the document"); it survives backup and restore, though the files themselves are still not in the backup.
 - Limits: needs Safari/iOS 16.4+ or a current Chrome, Edge or Firefox (older: fill in by hand). HEIC photos open on Apple devices only. Handwriting and crumpled receipts often fail. Tested in Chromium with made-up files, not on a real phone.
+
+## Fixes from the second 10-user test (22 Dec 2026, version 2026-12-22.4)
+- Making Tax Digital: the start date comes from the tax year of the income (`mtdFor` in `lib.js`): over the limit in year Y means 6 April Y+2, so 2026/27 income is £20,000 and April 2028. Never pick the date from the size of the rent.
+- Uploads: a mortgage statement fills in the interest only (blank if the paper isn't clear), a refund or credit note is only filed, and an electrical report's own "next inspection" date is read.
+- `compliance.eicrNext`: optional sooner date for the next electrical test, used only when it falls between the check and the five-year limit. Cleared when the check is cleared or a new one is entered.
+- Setup refuses a last-check date in the future.
+- Rent paid up to 31 days before a tenancy starts counts towards it (`countsFrom`, `currentLedger`), unless tracking began part way through the tenancy, the tenant before was still there, or they still owe rent. Use `currentLedger(p, …)` for the current tenant, never `rentLedger` on its own.
+- Move-in pack: the alarm test is never ticked in advance; it has to be done on the day.
+- Bottom bars set `--bar` (their height), which lifts the + button and the end of lists. No look change when no bar is showing.
