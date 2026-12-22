@@ -1,7 +1,7 @@
 // Ending a tenancy or selling a property (21 Dec 2026): nothing carries over to the next tenant, and no money is lost.
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { endTenancy, pastArrears, rentLedger, rentalEstimate, validateBackup, PER_TENANCY_KEYS } = require('../lib.js');
+const { currentLedger, endTenancy, pastArrears, rentLedger, rentalEstimate, validateBackup, PER_TENANCY_KEYS } = require('../lib.js');
 
 const old = { name: 'Old', leaseStart: '2026-04-06', rentFrom: '2026-04-06', rentDueDay: 6, rentAmount: '1000' };
 const pay = (id, date, amount, more) => ({ id, propertyId: 'p', date, amount, note: '', ...more });
@@ -45,4 +45,26 @@ test('backups keep the new fields', () => {
   assert.equal(d.properties[0].pastTenants[0].id, 'ten_1');
   assert.equal(d.properties[0].pastTenants[0].settled, true);
   assert.equal(d.payments[0].tenancyId, 'ten_1');
+});
+
+test('rent paid just before the tenancy starts counts towards it', () => {
+  const p = { id: 'p', tenant: { name: 'New', rentAmount: '1000', rentDueDay: 1, leaseStart: '2026-09-01', rentFrom: '2026-09-01' } };
+  const due = list => currentLedger(p, list, '2026-09-10').arrears;
+  assert.equal(due([pay('a', '2026-08-28', 1000)]), 0);
+  assert.equal(due([pay('a', '2026-07-01', 1000)]), 1000); // too early to be this tenancy's rent
+  // Tracking that starts part way through: the payment before it was for an earlier month.
+  p.tenant.leaseStart = '2025-01-01';
+  assert.equal(due([pay('a', '2026-08-28', 1000)]), 1000);
+});
+
+test('early rent is never counted for both the old and the new tenant', () => {
+  const p = endTenancy({ id: 'p', tenant: { ...old, rentFrom: '2026-08-06', leaseStart: '2026-08-06' } }, '2026-10-05', 'ten_1'); // two months due
+  p.tenant = { name: 'New', rentAmount: '1100', rentDueDay: 1, leaseStart: '2026-11-01', rentFrom: '2026-11-01' };
+  const check = list => [pastArrears(p, list, '2026-11-10').reduce((n, x) => n + x.ledger.arrears, 0), currentLedger(p, list, '2026-11-10').arrears];
+  const paid = [pay('a', '2026-08-06', 1000), pay('b', '2026-09-06', 1000)];
+  assert.deepEqual(check([...paid, pay('c', '2026-10-25', 1100)]), [0, 0]);
+  // The old tenant still owes: an unmarked payment after they left goes to them, as before.
+  assert.deepEqual(check([paid[0], pay('c', '2026-10-25', 1000)]), [0, 1100]);
+  // Paid while the old tenant was still there: theirs, not the new tenant's.
+  assert.equal(check([...paid, pay('c', '2026-10-04', 1100)])[1], 1100);
 });

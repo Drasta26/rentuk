@@ -89,6 +89,9 @@
       else if (item.kind === 'yes') status = v === true ? 'ok' : 'missing';
       else if (typeof v === 'string' && DATE_RE.test(v)) {
         expires = addMonths(v, item.months);
+        // An electrical report can ask for the next test sooner than the legal maximum.
+        const sooner = item.key === 'eicr' ? date(c.eicrNext) : '';
+        if (sooner && sooner > v && sooner < expires) expires = sooner;
         daysLeft = daysBetween(todayIso, expires);
         status = daysLeft < 0 ? 'expired' : daysLeft <= SOON_DAYS ? 'soon' : 'ok';
         if (item.key === 'epc' && item.minimum && EPC_BANDS.indexOf(c.epcRating) > EPC_BANDS.indexOf(item.minimum) && status !== 'expired') {
@@ -111,11 +114,14 @@
   // Checked against GOV.UK on 30 Oct 2026: MTD for Income Tax thresholds use income before expenses;
   // property allowance is £1,000 and cannot be combined with actual expenses.
   const PROPERTY_ALLOWANCE = 1000;
-  const MTD_STAGES = [
-    { over: 50000, from: '6 April 2026' },
-    { over: 30000, from: '6 April 2027' },
-    { over: 20000, from: '6 April 2028' }
-  ];
+  // Making Tax Digital starts two tax years after the year whose income is over the limit (GOV.UK, checked 22 Dec 2026):
+  // over £50,000 in 2024/25 → April 2026, over £30,000 in 2025/26 → April 2027, over £20,000 in 2026/27 → April 2028.
+  // Later years keep the £20,000 limit.
+  const MTD_LIMITS = { 2024: 50000, 2025: 30000 };
+  function mtdFor(income, startYear) {
+    const over = startYear < 2024 ? Infinity : MTD_LIMITS[startYear] || 20000;
+    return income > over ? { due: true, from: `6 April ${startYear + 2}`, over } : { due: false };
+  }
 
   function taxYearStart(iso) {
     const y = Number(iso.slice(0, 4));
@@ -177,11 +183,10 @@
     const profit = useAllowance ? Math.max(0, income - allowance) : costProfit;
     const less = useAllowance ? 0 : credit;
     const tax = rate => Math.max(0, Math.round(profit * rate - less));
-    const stage = MTD_STAGES.find(m => income > m.over);
     return {
       taxYear: ty, rows, income, costs, finance, credit: less, useAllowance, profit,
       taxAt: { basic: tax(0.2), higher: tax(0.4), additional: tax(0.45) },
-      mtd: stage ? { due: true, from: stage.from, over: stage.over } : { due: false }
+      mtd: mtdFor(income, startYear)
     };
   }
 
@@ -292,8 +297,31 @@
     const to = ended && ended < toIso ? ended : toIso;
     return Math.round(dueDates(from, to, dueDayOf(t)).reduce((n, d) => n + rentAt(t, d), 0) * 100) / 100;
   }
+  // Tenants often pay the first rent before they move in, so untagged payments up to 31 days before a tenancy starts
+  // count towards it. Not when tracking starts later than the tenancy (that money paid for earlier, untracked months),
+  // and not while the tenant before was still there or still owed rent when they left.
+  function countsFrom(p, i, payments, todayIso) {
+    const all = tenanciesOf(p), t = all[i], start = rentFromOf(t), lease = date(t && t.leaseStart);
+    if (!start || !lease || start > lease) return start;
+    let from = addDays(lease, -31);
+    const prev = all[i - 1];
+    if (prev) {
+      if (!date(prev.endedOn)) return start;
+      const before = (payments || []).filter(x => x && (x.tenancyId || x.date <= prev.endedOn));
+      if (!prev.settled && rentLedger(prev, before, p.id, todayIso, countsFrom(p, i - 1, payments, todayIso)).arrears) return start;
+      const free = addDays(prev.endedOn, 1);
+      if (free > from) from = free;
+    }
+    return from < start ? from : start;
+  }
+  // The current tenancy's ledger, with any rent paid early.
+  function currentLedger(p, payments, todayIso) {
+    const t = p && p.tenant;
+    return rentLedger(t, payments, p && p.id, todayIso, t ? countsFrom(p, tenanciesOf(p).length - 1, payments, todayIso) : null);
+  }
   // A fixed-term end date does not stop rent (tenancies roll on as periodic); only an ended tenancy does.
-  function rentLedger(tenant, payments, propertyId, todayIso) {
+  // `countFrom`: the first day a payment counts, when that is before tracking starts (see countsFrom).
+  function rentLedger(tenant, payments, propertyId, todayIso, countFrom) {
     const t = tenant || {};
     const rent = parseFloat(t.rentAmount) || 0;
     const from = rentFromOf(t);
@@ -301,7 +329,7 @@
     const ended = date(t.endedOn) && t.endedOn < todayIso ? t.endedOn : null;
     const until = ended || todayIso;
     const dues = rent > 0 && from ? dueDates(from, until, day).map(d => ({ d, amount: rentAt(t, d) })) : [];
-    const paidList = from ? (payments || []).filter(x => x && x.propertyId === propertyId && date(x.date) && x.date >= from
+    const paidList = from ? (payments || []).filter(x => x && x.propertyId === propertyId && date(x.date) && x.date >= (countFrom || from)
       // A payment marked as a former tenant's never pays off anyone else's rent.
       && (!x.tenancyId || x.tenancyId === t.id))
       .sort((a, b) => a.date.localeCompare(b.date)) : [];
@@ -327,9 +355,9 @@
     const all = tenanciesOf(p);
     return all.map((t, i) => {
       if (t === p.tenant || t.settled) return null;
-      const next = all[i + 1], nextStart = next ? rentFromOf(next) : null;
+      const next = all[i + 1], nextStart = next ? countsFrom(p, i + 1, payments, todayIso) : null;
       const mine = (payments || []).filter(x => x && (x.tenancyId || !nextStart || x.date < nextStart));
-      return { tenant: t, ledger: rentLedger(t, mine, p.id, todayIso) };
+      return { tenant: t, ledger: rentLedger(t, mine, p.id, todayIso, countsFrom(p, i, payments, todayIso)) };
     }).filter(x => x && x.ledger.arrears > 0).reverse();
   }
 
@@ -642,6 +670,7 @@
       else { const d = date(v); if (d) out[key] = d; }
     }
     if (EPC_BANDS.includes(c.epcRating)) out.epcRating = c.epcRating;
+    if (date(c.eicrNext) && date(out.eicr)) out.eicrNext = c.eicrNext;
     // When each "not applicable" answer was given (only used for items that are re-asked, such as the England register).
     if (c.naSince && typeof c.naSince === 'object') {
       const since = {};
@@ -833,7 +862,7 @@
     return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(String(locked.iv)) }, key, unb64(String(locked.data))));
   }
 
-  const RentUKLib = { tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  const RentUKLib = { currentLedger, tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, mtdTotals, buildXlsx, crc32, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 

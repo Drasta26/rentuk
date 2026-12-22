@@ -171,8 +171,30 @@ test('rentalEstimate pro-rates rent to the lease and flags MTD by gross income',
   const half = rentalEstimate([{ id: 'a', tenant: { rentAmount: '1000', leaseStart: '2026-10-06' } }], [], 2026);
   assert.ok(half.income > 5900 && half.income < 6100);
   const big = rentalEstimate([{ id: 'a', tenant: { rentAmount: '2600' } }], [], 2026);
-  assert.deepEqual(big.mtd, { due: true, from: '6 April 2027', over: 30000 });
+  assert.deepEqual(big.mtd, { due: true, from: '6 April 2028', over: 20000 });
   assert.equal(half.mtd.due, false);
+});
+
+test('Making Tax Digital starts two tax years after the year whose income is over the limit', () => {
+  const mtd = (rent, year) => rentalEstimate([{ id: 'a', tenant: { rentAmount: String(rent) } }], [], year).mtd;
+  assert.deepEqual(mtd(4600, 2024), { due: true, from: '6 April 2026', over: 50000 });
+  assert.equal(mtd(4000, 2024).due, false);
+  assert.deepEqual(mtd(2600, 2025), { due: true, from: '6 April 2027', over: 30000 });
+  assert.deepEqual(mtd(4600, 2026), { due: true, from: '6 April 2028', over: 20000 });
+  assert.deepEqual(mtd(2000, 2027), { due: true, from: '6 April 2029', over: 20000 });
+});
+
+test('an electrical report asking for a sooner test shortens the five years, and survives a backup', () => {
+  const eicr = c => complianceScore(c, '2026-12-22').items.find(i => i.key === 'eicr');
+  assert.equal(eicr({ eicr: '2025-03-03' }).expires, '2030-03-03');
+  assert.equal(eicr({ eicr: '2025-03-03', eicrNext: '2027-01-10' }).expires, '2027-01-10');
+  assert.equal(eicr({ eicr: '2025-03-03', eicrNext: '2027-01-10' }).status, 'soon');
+  assert.equal(eicr({ eicr: '2025-03-03', eicrNext: '2026-12-01' }).status, 'expired');
+  assert.equal(eicr({ eicr: '2025-03-03', eicrNext: '2035-01-01' }).expires, '2030-03-03'); // never longer than the rule
+  assert.equal(eicr({ eicr: '2025-03-03', eicrNext: '2024-01-01' }).expires, '2030-03-03');
+  const keep = compliance => validateBackup({ properties: [{ id: 'a', name: 'A', compliance }] }).data.properties[0].compliance;
+  assert.equal(keep({ eicr: '2025-03-03', eicrNext: '2027-01-10' }).eicrNext, '2027-01-10');
+  assert.equal(keep({ eicr: '2025-03-03', eicrNext: '<b>' }).eicrNext, undefined);
 });
 
 test('buildIcs makes all-day events with escaped text and CRLF lines', () => {

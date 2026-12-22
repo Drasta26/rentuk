@@ -39,6 +39,22 @@
     return all.length ? { amount: Math.max(...all), sure: false } : { amount: null, sure: false };
   }
 
+  // A mortgage paper's yearly interest: the only part that counts for tax. Null when the paper doesn't clearly say.
+  function interestIn(lines) {
+    const found = [];
+    lines.forEach((line, i) => {
+      if (!/\binterest\b/i.test(line) || /interest.?only|interest rate|rate of interest/i.test(line)) return;
+      const total = /total/i.test(line) || /interest (?:charged|paid|payable) (?:in|during|for|this)/i.test(line);
+      // Only the figure after the word "interest": a line can also hold the payment and the balance.
+      const after = moneyIn(line.slice(line.search(/\binterest\b/i)));
+      const next = !moneyIn(line).length && line.split(/\s+/).length <= 6 ? moneyIn(lines[i + 1] || '') : [];
+      const n = after.length ? after[0] : next.length === 1 ? next[0] : null;
+      if (n) found.push({ n, total });
+    });
+    const best = found.some(f => f.total) ? found.filter(f => f.total) : found;
+    return best.length && best.every(f => f.n === best[0].n) ? best[0].n : null;
+  }
+
   // ---- Dates (UK order: day, month, year) ----
   function iso(y, m, d) {
     y = Number(y); m = Number(m); d = Number(d);
@@ -84,6 +100,9 @@
 
   // ---- What kind of paper is it? ----
   const BILL = /\binvoice\b|amount due|total due|balance due|sub.?total|\bvat (?:no|reg)|order (?:number|confirmation)|till receipt|\bcash sale\b/;
+  // A refund or credit note says so in a short line of its own; small print about refunds doesn't count.
+  const REFUND = /\bcredit note\b|\brefund (?:against|issued|total|amount|receipt|processed|note)\b|\btotal (?:refund(?:ed)?|credit)\b(?! card)|you(?:'ve| have) been refunded/i;
+  const isRefund = lines => lines.some(l => REFUND.test(l) && l.split(/\s+/).length <= 10 && !/\b(?:will|may|can|be|if|no refund|policy)\b/i.test(l));
   const CERTS = [
     ['epc', /energy performance certificate/],
     ['eicr', /electrical installation condition report|\beicr\b/],
@@ -122,20 +141,21 @@
   const postcodeOf = s => { const m = String(s || '').toUpperCase().match(/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/); return m ? squash(m[0]) : ''; };
 
   // ctx: { today, rent, tenant, properties: [{ id, address }], fileName, isImage }
-  // Returns suggestions only: { type, amount, date, supplier, category, rating, scheme, ref, propertyId, notes }.
+  // Returns suggestions only: { type, amount, date, supplier, category, rating, next, scheme, ref, propertyId, notes }.
   // `notes` are codes the app turns into plain-English cautions. `keepOnly` means: file it, but add nothing.
   function understand(text, ctx) {
     const today = ctx.today;
     const lines = String(text || '').replace(/[’‘]/g, "'").split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
     const all = lines.join('\n').toLowerCase(), flat = all.replace(/\n/g, ' ');
-    const out = { type: '', amount: null, date: '', supplier: '', category: '', rating: '', scheme: '', ref: '', propertyId: null, notes: [], keepOnly: false };
+    const out = { type: '', amount: null, date: '', supplier: '', category: '', rating: '', next: '', scheme: '', ref: '', propertyId: null, notes: [], keepOnly: false };
 
     // Which property: only when the paper shows the postcode of exactly one of them.
     const seen = squash(all);
     const matches = (ctx.properties || []).filter(p => { const c = postcodeOf(p.address); return c && seen.includes(c); });
     if (matches.length === 1) out.propertyId = matches[0].id;
 
-    const bill = BILL.test(flat);
+    const refund = isRefund(lines) && !AGREEMENT.test(flat) && !DEPOSIT.test(flat);
+    const bill = refund || BILL.test(flat);
     const cert = !bill && CERTS.find(([, re]) => re.test(flat));
     const total = totalIn(lines);
     const rent = Number(ctx.rent) || 0;
@@ -148,6 +168,8 @@
       out.date = pickDate(lines, today, out.type === 'epc' ? /assessment|certificate|issued?/ : /inspect|test|check|issued?|carried out|complet|\bdate\b/);
       if (out.type === 'epc') { const m = lines.join(' ').match(/[Rr]ating(?: is)?\s*:?\s+([A-G])\b/); if (m) out.rating = m[1]; }
       if (out.type === 'eicr') {
+        const retest = datesIn(lines, today).find(d => /next (?:inspect|test|due|periodic)|re-?inspect|re-?test/.test(d.label) && out.date && d.date > out.date);
+        if (retest) out.next = retest.date;
         if (/\bunsatisfactory\b/.test(flat)) { out.notes.push('unsatisfactory'); out.keepOnly = !/(?<!un)\bsatisfactory\b/.test(flat); }
       }
       return out;
@@ -185,7 +207,8 @@
       out.supplier = supplierIn(lines);
       const c = CATEGORIES.find(([, re]) => re.test(flat));
       out.category = policy ? 'insurance' : c ? c[0] : 'other';
-      if (out.category === 'mortgage') { out.notes.push('mortgage'); }
+      if (out.category === 'mortgage') { out.amount = interestIn(lines); out.notes = ['mortgage']; }
+      if (refund) { out.keepOnly = true; out.notes = ['refund']; }
       return out;
     }
     return out;
