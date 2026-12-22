@@ -8,6 +8,7 @@ document.addEventListener('DOMContentLoaded', function() {
     return;
   }
   const esc = window.RentUKLib.escapeHtml;
+  const NB = '\u00a0'; // a space that never breaks, so a date or “· 5 days left” is not split over two lines
   // Today's date on this device's clock (so BST evenings are not counted as tomorrow or yesterday).
   const localIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   const { readJson, writeAll, asList } = window.RentUKLib;
@@ -84,7 +85,19 @@ document.addEventListener('DOMContentLoaded', function() {
     new MutationObserver((m, obs) => {
       if (!el.isConnected) { obs.disconnect(); if (opener && opener.isConnected) opener.focus(); }
     }).observe(document.body, { childList: true });
-    requestAnimationFrame(() => { const f = el.querySelector('input, .yn') || focusables()[0]; if (f) f.focus(); });
+    // Never take the focus from a field the landlord has already started on.
+    requestAnimationFrame(() => { if (el.contains(document.activeElement)) return; const f = el.querySelector('input, .yn') || focusables()[0]; focusAtTop(el, f); });
+  }
+  // A popup opens at its top. If its first control is further down, the close button gets the focus,
+  // so the words above that control are not skipped.
+  function focusAtTop(el, first) {
+    if (!first) return;
+    const box = el.querySelector('.sheet, .wizard') || el, close = box.querySelector('.sheet-close, .wizard-close');
+    const foot = box.classList.contains('scrolls') && box.querySelector(':scope > .sheet-actions, :scope > .wizard-actions');
+    const limit = Math.min(box.getBoundingClientRect().bottom, foot ? foot.getBoundingClientRect().top : Infinity);
+    const below = close && first.getBoundingClientRect().bottom > limit;
+    (below ? close : first).focus({ preventScroll: true });
+    box.scrollTop = 0;
   }
 
   // Custom Alert System
@@ -251,7 +264,7 @@ document.addEventListener('DOMContentLoaded', function() {
     };
     // Fit the whole screen. If that leaves only a row or two, let the notes under Back and Next scroll instead.
     let per = rowsThatFit(toEnd);
-    if (per < 4) per = rowsThatFit(toNav);
+    if (per < 3) per = rowsThatFit(toNav);
     // If the page size changed (a turned phone, bigger text), stay on the page holding the row that was at the top.
     if (pageSize[key] && pageSize[key] !== per) pageAt[key] = Math.floor((pageAt[key] || 0) * pageSize[key] / per);
     pageSize[key] = per;
@@ -265,7 +278,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const nav = pages > 1 || allRows ? `
       <div class="pager">
         <button class="pager-btn" data-page="${key}" data-dir="-1" ${at === 0 ? 'disabled' : ''}>${ICON.back}Back</button>
-        ${pages > 10 ? `<span class="pager-count">Page ${at + 1} of ${pages}</span>`
+        ${pages > 7 ? `<span class="pager-count">Page ${at + 1} of ${pages}</span>`
           : `<span class="pager-dots" aria-label="Page ${at + 1} of ${pages}">${Array.from({ length: pages }, (_, i) => `<i class="${i === at ? 'on' : ''}"></i>`).join('')}</span>`}
         <button class="pager-btn" data-page="${key}" data-dir="1" ${at === pages - 1 ? 'disabled' : ''}>Next${ICON.chevron}</button>
       </div>` : '';
@@ -313,14 +326,14 @@ document.addEventListener('DOMContentLoaded', function() {
     if (L.overdue) return { tone: 'bad', label: 'Rent overdue', title: `${money2(L.overdue)} overdue`, amount: money2(L.overdue), text: `Unpaid since ${ukDate(L.oldestUnpaid)}${L.dueToday ? `, and ${money2(L.dueToday)} more is due today` : ''}`, L };
     if (L.dueToday) return { tone: 'warn', label: 'Rent due today', title: `${money2(L.dueToday)} due today`, amount: money2(L.dueToday), text: 'Record it when it arrives', L };
     if (L.credit) return { tone: 'ok', title: 'Paid up', text: `${money2(L.credit)} in credit`, L };
-    return { tone: 'ok', title: 'Paid up', text: L.nextDue ? `Next ${money(L.nextAmount)} due ${ukDate(L.nextDue)}` : 'Nothing due', L };
+    return { tone: 'ok', title: 'Paid up', text: L.nextDue ? `Next ${money(L.nextAmount)} due${NB}${ukDate(L.nextDue)}` : 'Nothing due', L };
   }
 
   // Everything that needs the landlord for one property, most urgent first (lower rank = sooner).
   // `shared`: include the dates that belong to every property (asked for once, so they are not listed again for each one).
   function attentionFor(p, showName, shared = true) {
     const out = [], today = todayIso(), many = !!showName;
-    const where = txt => many ? `${p.name} · ${txt}` : txt;
+    const where = txt => many ? `${p.name}${NB}· ${txt}` : txt;
     const add = (rank, tone, title, text, nav, on) => out.push({ rank, tone, title, text: where(text), propId: p.id, on: on || '', ...nav });
     pastArrearsFor(p).forEach(({ tenant, ledger }) =>
       add(1, 'bad', `Former tenant owes ${money2(ledger.arrears)}`, tenant.name || `left ${ukDate(tenant.endedOn)}`, { act: 'past-rent' }));
@@ -341,7 +354,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const all = d.propertyId == null || d.propertyId === '';
         if (all && !shared) return;
         add(3, daysFrom(d.dueDate) < 0 ? 'bad' : 'warn', d.name, whenText(d.dueDate), { tab: 'checks' }, d.dueDate);
-        if (all && many) out[out.length - 1].text = `All properties · ${whenText(d.dueDate)}`;
+        if (all && many) out[out.length - 1].text = `All properties${NB}· ${whenText(d.dueDate)}`;
       });
     const dep = RentUKLib.depositCheck(RentUKLib.nationOf(p), p.tenant, today);
     if (p.tenant && dep.overCap) add(2, 'bad', 'Deposit over the legal cap', `${money2(dep.amount)} is more than ${dep.capText}`, { act: 'tenant-dep' });
@@ -449,7 +462,7 @@ document.addEventListener('DOMContentLoaded', function() {
         </button>
         ${n > 1 ? `<button class="more-btn" data-action="home-list">${n - 1} more ${n - 1 === 1 ? 'thing' : 'things'} to do${ICON.chevron}</button>` : ''}` : `
         <div class="all-clear glass">${chip('tick', 'indigo')}<div><strong>All clear</strong><p>No overdue rent, no urgent repairs and every check you’ve recorded is up to date.</p></div></div>`}
-        ${window.RentUKPwa && window.RentUKPwa.canAdd() && !document.querySelector('.pwa-bar') ? `<button class="home-add" data-action="add-home" aria-label="Add RentUK to your home screen"><span class="pwa-add" aria-hidden="true">Add</span><span class="home-add-text"><strong>RentUK to your home screen</strong><small>To avoid losing your data</small></span></button>` : ''}
+        ${!isDemo && window.RentUKPwa && window.RentUKPwa.canAdd() && !document.querySelector('.pwa-bar') ? `<button class="home-add" data-action="add-home" aria-label="Add RentUK to your home screen"><span class="pwa-add" aria-hidden="true">Add</span><span class="home-add-text"><strong>RentUK to your home screen</strong><small>To avoid losing your data</small></span></button>` : ''}
         <div class="quiet-sum" aria-label="Summary">
           <button data-tab="money"><small>Rent this month</small><strong>${money(got)}</strong><span>of ${money(due)}</span></button>
           <button ${many ? 'data-tab="property"' : 'data-action="repairs"'}><small>Repairs</small><strong>${open}</strong><span>open</span></button>
@@ -475,7 +488,7 @@ document.addEventListener('DOMContentLoaded', function() {
       return `
         <div class="screen-head">
           ${scoreRing(r.score, r.level, 64, nothingRecorded(r.items))}
-          <div class="grow"><h2>Checks &amp; dates</h2><p>${done} of ${legal.length} legal checks up to date · ${esc(nationName(p))}</p></div>
+          <div class="grow"><h2>Checks &amp; dates</h2><p>${done} of ${legal.length} legal checks up to date${NB}· ${esc(nationName(p)).replace(/ /g, NB)}</p></div>
           <button class="icon-btn" data-action="share" aria-label="Share my score (no personal details)">${ICON.megaphone}</button>
         </div>
         <button class="fab" data-action="add-date" aria-label="Add a date">${ICON.plus}</button>
@@ -497,7 +510,7 @@ document.addEventListener('DOMContentLoaded', function() {
           <h2 class="sub-h">Tax year ${esc(est.taxYear.label)} · all properties</h2>
           <p class="fine">Received so far: <strong>${money2(RentUKLib.received(payments, est.taxYear.start, todayIso()))}</strong>. Below: full-year estimate.</p>
           <div class="stats">
-            <div class="stat"><small>Rent (full year)</small><strong>${money(est.income)}</strong></div>
+            <div class="stat"><small>Rent</small><strong>${money(est.income)}</strong></div>
             <div class="stat"><small>${est.useAllowance ? 'Allowance' : 'Costs'}</small><strong>−${money(est.useAllowance ? Math.min(1000, est.income) : est.costs)}</strong></div>
             <div class="stat stat-hi"><small>Profit</small><strong>${money(est.profit)}</strong></div>
           </div>
@@ -506,7 +519,7 @@ document.addEventListener('DOMContentLoaded', function() {
             <div class="bands"><span><strong>${money(est.taxAt.basic)}</strong>basic 20%</span><span><strong>${money(est.taxAt.higher)}</strong>higher 40%</span><span><strong>${money(est.taxAt.additional)}</strong>top 45%</span></div>
           </div>
           ${est.finance ? `<p class="fine">Mortgage interest ${money(est.finance)} is not taken off the rent. ${est.credit ? `It gives a 20% tax credit of about ${money(est.credit)}, already taken off the tax above.` : 'Using the £1,000 allowance instead gives less tax here, and the allowance can’t be combined with the mortgage interest credit.'}</p>` : ''}
-          ${FAB_COST}<div class="note tone-${est.mtd.due ? 'warn' : 'ok'}">${est.mtd.due
+          ${FAB_COST.replace('class="fab"', 'class="fab fab-tax"')}<div class="note tone-${est.mtd.due ? 'warn' : 'ok'}">${est.mtd.due
             ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}, as this year’s rent is over ${money(est.mtd.over)}. Sooner if an earlier year was over the limit.`
             : 'Making Tax Digital is not triggered by your rent alone.'} <button class="link-btn inline" data-action="mtd-steps">How to do it yourself</button></div>
           <div class="btn-row">
@@ -611,7 +624,7 @@ document.addEventListener('DOMContentLoaded', function() {
       </div>
       <div class="stats stats-2">
         <div class="stat"><small>Due this month</small><strong>${money2(thisMonthDue)}</strong></div>
-        <div class="stat"><small>Received this month</small><strong>${money2(gotMonth)}</strong></div>
+        <div class="stat"><small>Received</small><strong>${money2(gotMonth)}</strong></div>
       </div>
       <p class="fine">Tracking from ${esc(ukDate(L.from))}.${next ? ` ${money2(next.amount)} from ${esc(ukDate(next.from))}.` : ''}</p>
       <div class="more-pair">
@@ -846,7 +859,7 @@ document.addEventListener('DOMContentLoaded', function() {
         $('#dc-cat').value = r && r.category || (kind === 'insurance' ? 'insurance' : 'other');
         $('#dc-scheme').value = r ? r.scheme : ''; $('#dc-ref').value = r ? r.ref : ''; $('#dc-epc').value = r ? r.rating : ''; $('#dc-next').value = r ? r.next : '';
         const g = goes(), label = RentUKLib.DOC_TYPES[kind];
-        name.value = (read && g && r.date ? `${r.supplier || label} ${ukDate(r.date)}` : f.name.replace(/\.[a-z0-9]+$/i, '')).slice(0, 120);
+        name.value = (read && g && r.date ? `${r.supplier || label} ${plainDate(r.date)}` : f.name.replace(/\.[a-z0-9]+$/i, '')).slice(0, 120);
         add.checked = !(r && r.keepOnly) && !already() && !olderCheck() && !(kind === 'insurance' && !(r && r.amount));
         $('#dc-form').hidden = false; $('#dc-skip').hidden = true; save.disabled = false;
         const missing = g ? [g !== 'check' && !$('#dc-amount').value && 'amount', !$('#dc-date').value && 'date'].filter(Boolean) : [];
@@ -980,7 +993,7 @@ document.addEventListener('DOMContentLoaded', function() {
       s.querySelector('#do-save').onclick = () => withFile(async url => { await saveDocCopy(d, url); setTimeout(() => URL.revokeObjectURL(url), 60000); });
       s.querySelector('#do-del').onclick = () => {
         openSheet('Delete this document?', `<p class="story">${esc(d.name)} will be removed from this device. This can’t be undone. Any cost, payment or check it filled in stays.</p>
-          <div class="sheet-actions"><button class="btn btn-quiet" id="dd-no">Cancel</button><button class="btn btn-danger" id="dd-yes">Delete</button></div>`, s2 => {
+          <div class="sheet-actions"><button class="btn btn-quiet btn-cancel" id="dd-no">Cancel</button><button class="btn btn-danger" id="dd-yes">Delete</button></div>`, s2 => {
           s2.querySelector('#dd-no').onclick = () => docOpenSheet(p, d);
           s2.querySelector('#dd-yes').onclick = async () => {
             try { await fileStore().remove(d.id); } catch (e) { /* the list entry still goes */ }
@@ -1131,7 +1144,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const costRow = e => `
     <button class="row" data-action="expense" data-id="${esc(e.id)}">
       ${chip(Object.hasOwn(CATEGORY, e.category) ? CATEGORY[e.category][0] : 'sparkle', 'sky', 'ichip-sm')}
-      <span class="row-text"><strong>${esc(e.description)}</strong><small>${esc(ukDate(e.date))}${e.repeat ? ` · repeats ${e.repeat}` : ''}</small></span>
+      <span class="row-text"><strong>${esc(e.description)}</strong><small>${esc(ukDate(e.date))}${e.repeat ? `${NB}· repeats${NB}${e.repeat}` : ''}</small></span>
       <span class="amount">${money2(e.amount)}</span>
     </button>`;
   const REPEAT_WORD = { monthly: 'every month', quarterly: 'every 3 months', yearly: 'every year' };
@@ -1255,16 +1268,24 @@ document.addEventListener('DOMContentLoaded', function() {
     makeDialog(overlay, closeSheet);
     overlay.addEventListener('click', e => { if (e.target === overlay || e.target.closest('.sheet-close')) closeSheet(); });
     if (onMount) onMount(overlay);
-    const first = overlay.querySelector('.sheet input, .sheet select, .sheet button:not(.sheet-close)') || overlay.querySelector('.sheet-close');
-    if (first) first.focus();
+    pinEnds(overlay.querySelector('.sheet'));
+    const input = overlay.querySelector('.sheet input');
+    const first = (input && input.offsetParent && input) || overlay.querySelector('.sheet input, .sheet select, .sheet button:not(.sheet-close)') || overlay.querySelector('.sheet-close');
+    focusAtTop(overlay, first);
     return overlay;
+  }
+  // A form taller than the screen keeps its title and buttons in view while the middle scrolls (see .scrolls in style.css).
+  function pinEnds(box) {
+    const check = () => box.classList.toggle('scrolls', box.scrollHeight > box.clientHeight + 1);
+    check();
+    if (window.ResizeObserver) new ResizeObserver(check).observe(box);
   }
   function closeSheet() { const s = document.getElementById('sheet'); if (s) s.remove(); }
 
   // Nothing is deleted on one tap: say what goes, and let the landlord go back to the form.
   function confirmDelete(title, text, onYes, onNo) {
     openSheet(esc(title), `<p class="story">${esc(text)}</p>
-      <div class="sheet-actions"><button class="btn btn-quiet" id="cd-no">Cancel</button><button class="btn btn-danger" id="cd-yes">Delete</button></div>`, s => {
+      <div class="sheet-actions"><button class="btn btn-quiet btn-cancel" id="cd-no">Cancel</button><button class="btn btn-danger" id="cd-yes">Delete</button></div>`, s => {
       s.querySelector('#cd-no').onclick = onNo;
       s.querySelector('#cd-yes').onclick = () => { onYes(); closeSheet(); };
     });
@@ -1561,7 +1582,7 @@ document.addEventListener('DOMContentLoaded', function() {
       <p class="story">Checks done for each tenant (${perTenancyLabels(p)}) go back to not recorded, ready for the next one.</p>
       ${field('e-date', 'Tenancy ended on', 'date', todayIso(), `max="${todayIso()}"`)}
       ${RentUKLib.nationOf(p) === 'england' ? '<p class="fine">In England, a landlord can only end a tenancy using a legal ground and the correct notice. Get advice before serving any notice.</p>' : '<p class="fine">Ending a tenancy has legal rules on notice. Get advice before serving any notice.</p>'}
-      <div class="sheet-actions"><button class="btn btn-quiet" id="e-no">Cancel</button><button class="btn" id="e-yes">End tenancy</button></div>`, s => {
+      <div class="sheet-actions"><button class="btn btn-quiet btn-cancel" id="e-no">Cancel</button><button class="btn" id="e-yes">End tenancy</button></div>`, s => {
       s.querySelector('#e-no').onclick = () => tenantSheet(p);
       s.querySelector('#e-yes').onclick = () => {
         const endedOn = s.querySelector('#e-date').value || todayIso();
@@ -1664,7 +1685,7 @@ document.addEventListener('DOMContentLoaded', function() {
       ${p.tenant ? '<p class="story">The tenancy in RentUK ends on the same day. If the tenant left earlier, end the tenancy first.</p>' : ''}
       ${expenses.some(e => e.propertyId === p.id && e.repeat) ? '<p class="story">Its repeating costs stop. You can still add costs by hand.</p>' : ''}
       ${field('le-date', 'Last day it was let', 'date', todayIso(), `max="${todayIso()}"`)}
-      <div class="sheet-actions"><button class="btn btn-quiet" id="le-no">Cancel</button><button class="btn" id="le-yes">Keep records and stop</button></div>`, s => {
+      <div class="sheet-actions"><button class="btn btn-quiet btn-cancel" id="le-no">Cancel</button><button class="btn" id="le-yes">Keep records and stop</button></div>`, s => {
       s.querySelector('#le-no').onclick = () => propertySheet(p);
       s.querySelector('#le-yes').onclick = () => {
         const on = s.querySelector('#le-date').value || todayIso();
@@ -1686,7 +1707,7 @@ document.addEventListener('DOMContentLoaded', function() {
       <p class="story">This removes <strong>${esc(p.name)}</strong>, its tenant details, checks${costs ? `, ${costs} ${costs === 1 ? 'cost' : 'costs'}` : ''} and its own dates from this device. It cannot be undone.</p>
       <p class="story"><strong>Sold it, or stopped letting it?</strong> Cancel and choose “Sold or no longer let?” instead. HMRC expects you to keep rental records, and deleting removes this property from your tax figures.</p>
       <label class="field" for="pd-confirm"><span>Type <strong>DELETE</strong> to confirm</span><input id="pd-confirm" autocomplete="off" autocapitalize="characters" spellcheck="false"></label>
-      <div class="sheet-actions"><button class="btn btn-quiet" id="pd-no">Cancel</button><button class="btn btn-danger" id="pd-yes" disabled>Delete property</button></div>`, s => {
+      <div class="sheet-actions"><button class="btn btn-quiet btn-cancel" id="pd-no">Cancel</button><button class="btn btn-danger" id="pd-yes" disabled>Delete property</button></div>`, s => {
       const input = s.querySelector('#pd-confirm'), yes = s.querySelector('#pd-yes');
       input.addEventListener('input', () => { yes.disabled = input.value.trim().toUpperCase() !== 'DELETE'; });
       s.querySelector('#pd-no').onclick = () => propertySheet(p);
@@ -1722,7 +1743,7 @@ document.addEventListener('DOMContentLoaded', function() {
       ${isDemo ? '' : `<p class="fine">${metaGet(BACKUP_AT) ? 'Last backup: ' + new Date(metaGet(BACKUP_AT)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : 'No backup saved yet.'}</p>`}
       <div class="stack">
         <button class="btn" id="g-export">${ICON.down}Save backup to phone or cloud</button>
-        <button class="link-btn" id="g-lock">${ICON.lock}Save it with a password instead (optional)</button>
+        <button class="link-btn" id="g-lock">${ICON.lock}Save it with a password (optional)</button>
         ${autoBackupHtml()}
         ${!isDemo && documents.length ? `<button class="link-btn" id="g-docs">${ICON.doc}Save all documents too (${documents.length}), as the backup leaves them out</button>` : ''}
         ${isDemo ? `<a class="btn btn-ghost" href="${esc(location.pathname)}">${ICON.up}Leave the demo to restore a backup</a>`
@@ -1785,7 +1806,7 @@ document.addEventListener('DOMContentLoaded', function() {
       <p class="story"><strong>If you forget the password, the backup is lost.</strong> We never see it and can’t reset it.</p>
       ${field('bk-p1', 'Password (8 characters or more)', 'password', '', 'autocomplete="new-password" minlength="8" maxlength="200"')}
       ${field('bk-p2', 'Type it again', 'password', '', 'autocomplete="new-password" maxlength="200"')}
-      <div class="sheet-actions"><button class="btn btn-quiet" id="bk-no">Cancel</button><button class="btn" id="bk-yes">Save protected backup</button></div>`, s => {
+      <div class="sheet-actions"><button class="btn btn-quiet btn-cancel" id="bk-no">Cancel</button><button class="btn" id="bk-yes">Save protected backup</button></div>`, s => {
       s.querySelector('#bk-no').onclick = dataSheet;
       s.querySelector('#bk-yes').onclick = () => {
         const a = s.querySelector('#bk-p1').value, b = s.querySelector('#bk-p2').value;
@@ -1801,7 +1822,7 @@ document.addEventListener('DOMContentLoaded', function() {
     openSheet('Backup password', `
       <p class="story">This backup is protected. Type the password you chose when you saved it.</p>
       ${field('ub-p', 'Password', 'password', '', 'autocomplete="off" maxlength="200"')}
-      <div class="sheet-actions"><button class="btn btn-quiet" id="ub-no">Cancel</button><button class="btn" id="ub-yes">Open backup</button></div>`, s => {
+      <div class="sheet-actions"><button class="btn btn-quiet btn-cancel" id="ub-no">Cancel</button><button class="btn" id="ub-yes">Open backup</button></div>`, s => {
       s.querySelector('#ub-no').onclick = closeSheet;
       s.querySelector('#ub-yes').onclick = async () => {
         const btn = s.querySelector('#ub-yes');
@@ -1850,7 +1871,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const boxes = Object.keys(sum.byBox).map(Number).sort((a, b) => a - b);
     return `
       <h1>Rental income summary · tax year ${esc(sum.taxYear.label)}</h1>
-      <p class="meta">${esc(ukDate(sum.taxYear.start))} to ${esc(ukDate(sum.to))} · made ${esc(ukDate(today))} · ${listed.length} ${listed.length === 1 ? 'property' : 'properties'}</p>
+      <p class="meta">${esc(ukDate(sum.taxYear.start))} to ${esc(ukDate(sum.to))} · made ${esc(ukDate(today))}${NB}· ${listed.length}${NB}${listed.length === 1 ? 'property' : 'properties'}</p>
       <h2>For your tax return: UK property pages (SA105)</h2>
       <table>
         ${boxes.map(b => `<tr${b === 44 ? ' class="sub"' : ''}><th>Box ${b}: ${esc(RentUKLib.SA105_BOXES[b])}</th>${n(sum.byBox[b])}</tr>`).join('')}
@@ -2063,12 +2084,14 @@ document.addEventListener('DOMContentLoaded', function() {
       <ul class="usp">
         <li><strong>We never see your data.</strong> No accounts, no tracking, nothing to breach.</li>
         <li><strong>You own everything.</strong> Back up, restore or delete it any time. Open-source code.</li>
-        <li><strong>Fair by design.</strong> Free for everyone. If it helps you, you can support it on Ko-fi.</li>
+        <li><strong>Fair by design.</strong> Free for everyone. If it helps you, you can support it on <span class="nowrap">Ko-fi</span>.</li>
       </ul>
       <p class="tagline">Your app. Your data. Your choice.</p>
-      <button class="link-btn" id="a-priv">Read our privacy notice</button>
-      ${pwa.version ? `<p class="fine" id="a-ver" role="status">Version ${esc(pwa.version)}</p>` : ''}
-      ${pwa.checkForUpdate ? '<button class="link-btn" id="a-update">Check for updates</button>' : ''}`, s => {
+      <div class="about-links">
+        <button class="link-btn" id="a-priv">Read our privacy notice</button>
+        ${pwa.checkForUpdate ? '<button class="link-btn" id="a-update">Check for updates</button>' : ''}
+        ${pwa.version ? `<p class="fine" id="a-ver" role="status">Version ${esc(pwa.version)}</p>` : ''}
+      </div>`, s => {
       s.querySelector('#a-priv').onclick = privacySheet;
       const btn = s.querySelector('#a-update'), note = s.querySelector('#a-ver');
       if (btn) btn.onclick = async () => {
@@ -2132,9 +2155,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const notes = [
       ['RentUK: Making Tax Digital totals for UK property (all properties together)'],
       ['Tax year', t.taxYear.label],
-      ['From', ukDate(t.from)],
-      ['To', ukDate(t.to)],
-      ['Made on', ukDate(todayIso())],
+      ['From', plainDate(t.from)],
+      ['To', plainDate(t.to)],
+      ['Made on', plainDate(todayIso())],
       [],
       ['Totals run from the start of the tax year, as HMRC quarterly updates do. Rent is what you recorded as received.'],
       ['Category names are HMRC’s, checked on GOV.UK on 21 December 2026. Check the mapping your software shows before you send.'],
@@ -2164,7 +2187,7 @@ document.addEventListener('DOMContentLoaded', function() {
     openSheet(esc(item.label), `
       <p class="kind-badge ${item.legal ? 'legal' : 'good'}">${item.legal ? 'Legal duty' : 'Good practice'} · ${esc(nationName(p))}</p>
       <p class="story">${esc(item.detail)}</p>
-      <p class="status-line st-${item.status}"><strong>${esc(item.statusLabel)}</strong>${item.status === 'ok' || item.status === 'soon' || item.status === 'expired' || item.status === 'action' || (item.status === 'unverified' && item.note) ? ' · ' + statusText(item) : ''}</p>
+      <p class="status-line st-${item.status}"><strong>${/^(expired|soon|ok)$/.test(item.status) ? statusText(item) : esc(item.statusLabel)}</strong>${item.status === 'action' || (item.status === 'unverified' && item.note) ? ' · ' + statusText(item) : ''}</p>
       ${item.kind === 'date' ? `<div class="field-row">
         ${field('c-date', 'Date of the last one', 'date', isDate, `max="${todayIso()}"`)}
         ${item.key === 'epc' ? `<label class="field" for="c-epc"><span>Rating</span><select id="c-epc"><option value="">Not set</option>${RentUKLib.EPC_BANDS.map(b => `<option ${comp.epcRating === b ? 'selected' : ''}>${b}</option>`).join('')}</select></label>` : ''}
@@ -2554,7 +2577,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const fresh = !properties.length;
         openSheet(fresh ? 'Restore this backup?' : 'Replace your data?', `
           <p class="story">This file holds ${esc(incoming)}.${fresh ? '' : ` Restoring replaces what you have now (${properties.length} ${properties.length === 1 ? 'property' : 'properties'}, ${expenses.length} costs). Save a backup first if you may want it back.`}</p>
-          <div class="sheet-actions"><button class="btn btn-quiet" id="imp-no">Cancel</button><button class="btn" id="imp-yes">${fresh ? 'Restore' : 'Replace my data'}</button></div>`, s => {
+          <div class="sheet-actions"><button class="btn btn-quiet btn-cancel" id="imp-no">Cancel</button><button class="btn" id="imp-yes">${fresh ? 'Restore' : 'Replace my data'}</button></div>`, s => {
           s.querySelector('#imp-no').onclick = closeSheet;
           s.querySelector('#imp-yes').onclick = () => { closeSheet(); applyImport(result); };
         });
@@ -2607,7 +2630,9 @@ document.addEventListener('DOMContentLoaded', function() {
   const todayIso = localIso;
   const STATUS_ICON = { ok: ICON.tick, soon: ICON.dates, expired: ICON.alert, missing: ICON.info };
 
-  const ukDate = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const plainDate = iso => new Date(iso + 'T00:00:00Z').toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  // On screen the day, month and year stay on one line. Use plainDate for anything saved to a record or a file.
+  const ukDate = iso => plainDate(iso).replace(/ /g, NB);
 
   function statusText(item) {
     if (item.status === 'na') return 'Not applicable';
@@ -2616,7 +2641,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (item.kind === 'yes') return item.status === 'ok' ? 'Done' : 'Action required';
     if (item.status === 'missing') return 'Action required: add the date of the last one';
     if (item.status === 'expired') return `Expired ${esc(ukDate(item.expires))}`;
-    return item.status === 'soon' ? `Expiring soon: renew by ${esc(ukDate(item.expires))} · ${item.daysLeft === 1 ? '1 day' : item.daysLeft + ' days'} left` : `Up to date until ${esc(ukDate(item.expires))}`;
+    return item.status === 'soon' ? `Expiring soon: renew by ${esc(ukDate(item.expires))}${NB}· ${item.daysLeft === 1 ? '1 day' : item.daysLeft + NB + 'days'}${NB}left` : `Up to date until ${esc(ukDate(item.expires))}`;
   }
 
   // Nothing recorded yet: show a dash, not a score of 0, so a new landlord is not told they scored nothing.
@@ -2736,7 +2761,7 @@ document.addEventListener('DOMContentLoaded', function() {
       <p class="story">A one-page summary to print, save as PDF or share with an accountant, lender or agent.</p>
       ${many ? `<div class="seg seg-2" role="group" aria-label="Which properties">
         <button data-rscope="one" class="on" aria-pressed="true">This property</button><button data-rscope="all" aria-pressed="false">All ${active.length}</button></div>` : ''}
-      <label class="chat-opt"><input type="checkbox" id="r-tenant"> Include tenant names and contact details</label>
+      <label class="check-line" for="r-tenant"><input type="checkbox" id="r-tenant"><span>Include tenant names and contact details</span></label>
       <p class="fine">Left unticked, the report shows no personal details, so it is safer to share.</p>
       <div class="sheet-actions"><button class="btn" id="r-open">${ICON.report}Open report</button></div>`, s => {
       let scope = 'one';
@@ -2809,7 +2834,7 @@ document.addEventListener('DOMContentLoaded', function() {
     .pv-doc { font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #111; background: #fff; max-width: 820px; margin: 0 auto; padding: 16px; }
     .pv-doc h1 { font-size: 22px; margin: 0; } .pv-doc h2 { font-size: 17px; border-bottom: 2px solid #6366f1; padding-bottom: 4px; margin-top: 24px; }
     .pv-doc h3 { font-size: 14px; margin: 16px 0 6px; } .pv-doc section { break-inside: avoid-page; }
-    .pv-doc ul { list-style: none; padding: 0; } .pv-doc li { padding: 3px 0; }
+    .pv-doc ul { list-style: none; padding: 0; } .pv-doc li { padding: 3px 0 3px 22px; text-indent: -22px; } .pv-doc table + p { margin-top: 10px; }
     .pv-doc table { width: 100%; border-collapse: collapse; } .pv-doc td, .pv-doc th { border: 1px solid #bbb; padding: 5px 7px; text-align: left; vertical-align: top; }
     .pv-doc th { background: #f3f4ff; } .pv-doc td.n { text-align: right; white-space: nowrap; } .pv-doc tr.sub td { color: #555; padding-left: 20px; } .pv-doc tr.tot td { font-weight: 700; }
     .pv-doc tr.s-expired td:nth-child(2), .pv-doc tr.s-action td:nth-child(2), .pv-doc tr.s-missing td:nth-child(2) { color: #b91c1c; font-weight: 600; }
@@ -2822,7 +2847,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (isDemo || !SUPPORT_URL || !RentUKLib.thanksDue(Date.now(), metaGet(THANKS_AT))) return '';
     metaSet(THANKS_AT, Date.now());
     return `<div class="pv-thanks">
-      <p class="sheet-lead">${ICON.heart}<span><strong>Done.</strong> RentUK is free and built by one person. If it saved you time, you can support it on Ko-fi.</span></p>
+      <p class="sheet-lead">${ICON.heart}<span><strong>Done.</strong> RentUK is free and built by one person. If it saved you time, you can support it on <span class="nowrap">Ko-fi</span>.</span></p>
       <div class="pv-thanks-row">
         <a class="btn" href="${esc(SUPPORT_URL)}" target="_blank" rel="noopener noreferrer">${ICON.heart}Support RentUK</a>
         <a class="btn btn-ghost" href="${ONE_THING_MAIL}">${ICON.mail}Tell me one thing</a>
@@ -2868,15 +2893,15 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!p) return;
     const r = checksFor(p);
     const box = ok => ok ? '☑' : '☐';
-    const line = i => `<li>${box(i.status === 'ok' || i.status === 'na')} ${esc(i.label)}${i.status === 'na' ? ' — not applicable' : i.expires ? ` — valid until ${esc(ukDate(i.expires))}` : ''}: ${esc(i.hint)}</li>`;
+    const line = i => `<li>${box(i.status === 'ok' || i.status === 'na')} ${esc(i.label)}${i.status === 'na' ? ' (not applicable)' : i.expires ? ` (${i.status === 'expired' ? 'expired' : 'valid until'} ${esc(ukDate(i.expires))})` : ''}: ${esc(i.hint)}</li>`;
     const before = r.items.filter(i => i.key !== 'deposit' && i.key !== 'alarms' && i.legal);
     const dep = r.items.find(i => i.key === 'deposit');
     const alarms = r.items.find(i => i.key === 'alarms');
-    const rooms = ['Entrance / hall', 'Living room', 'Kitchen', 'Bathroom', 'Bedroom 1', 'Bedroom 2', 'Garden / outside'];
+    const rooms = ['Entrance / hall', 'Living room', 'Kitchen', 'Bathroom', `Bedroom${NB}1`, `Bedroom${NB}2`, 'Garden / outside'];
     const t = p.tenant || {};
     const body = `
       <h1>Tenant move-in pack</h1>
-      <p class="meta">${esc(p.name)}${p.address ? ' · ' + esc(p.address) : ''} · ${esc(nationName(p))}<br>
+      <p class="meta">${esc(p.name)}${p.address ? NB + '· ' + esc(p.address) : ''}${NB}· ${esc(nationName(p))}<br>
         Tenant: ${esc(t.name || '____________________')} · Move-in date: ${esc(t.leaseStart ? ukDate(t.leaseStart) : '____________')}</p>
 
       <h2>1. Before the tenant moves in</h2>
@@ -2986,6 +3011,7 @@ document.addEventListener('DOMContentLoaded', function() {
       overlay.querySelector('.wizard-next').onclick = next;
       const addHome = overlay.querySelector('[data-action="wz-add-home"]');
       if (addHome) addHome.onclick = () => window.RentUKPwa.add();
+      pinEnds(overlay.querySelector('.wizard'));
       const first = overlay.querySelector('input, .yn');
       if (first) first.focus();
     }
