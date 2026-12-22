@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm', '.gz': 'application/gzip', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
 let release = ''; // set by the update test: serve the same app under a newer version number
 const server = createServer(async (req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
@@ -458,7 +458,7 @@ await step('a new release shows the Update button, never over a form or the chat
   await page.fill('#c-q', 'half a question');
   release = '2099-01-01.1';
   await comeBack();
-  await page.waitForFunction(async () => (await caches.keys()).join() === 'rentuk-2099-01-01.1');
+  await page.waitForFunction(async () => (await caches.keys()).filter(k => k !== 'rentuk-reader-1').join() === 'rentuk-2099-01-01.1');
   await page.waitForTimeout(500);
   assert.equal(await page.inputValue('#c-q'), 'half a question');
   assert.equal(await bar.count(), 0);
@@ -492,6 +492,110 @@ await step('a new release shows the Update button, never over a form or the chat
   await ctx.close();
   release = '';
   assert.deepEqual(problems, []);
+});
+
+// ---- Uploads fill in the records. The files are made up; the real PDF and photo readers run. ----
+const sample = n => join(ROOT, 'tests/e2e/files', n);
+const house = (over = {}) => `if (!localStorage.getItem('properties')) { localStorage.setItem('properties', JSON.stringify([${JSON.stringify({ id: 'p1', name: 'Oak Lane', address: '2 Example Lane', nation: 'england',
+  tenant: { name: 'Alex Sample', rentAmount: '1450', rentDueDay: 1, rentFrom: '2026-11-01', leaseStart: '2026-11-01' }, compliance: {}, ...over })}])); localStorage.setItem('currentPropertyId', 'p1'); localStorage.setItem('rentukLastBackup', String(new Date('2026-12-18T09:00:00').getTime())); }`;
+const kept = (page, key) => page.evaluate(k => JSON.parse(localStorage.getItem(k)) || [], key);
+async function upload(page, file, from = 'docs') {
+  if (from === 'cost') { await tab(page, 'Money'); await page.click('[data-money="expenses"]'); await page.click('[data-action="add-expense"]'); await page.click('#x-doc'); }
+  else if (from === 'rent') { await tab(page, 'Money'); await page.click('[data-money="rent"]'); await page.click('[data-action="add-payment"]'); await page.click('#pay-doc'); }
+  else { await tab(page, 'Property'); await page.click('[data-action="docs"]'); await page.locator('[data-action="add-doc"]').first().click(); }
+  await page.setInputFiles('#dc-file', sample(file));
+  await page.locator('#dc-form').waitFor({ timeout: 60000 });
+  if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${page.viewportSize().width}-${file}-${from}.png`) });
+}
+const sheetFits = page => page.evaluate(() => { const s = document.querySelector('.sheet'); return s.scrollWidth <= s.clientWidth; });
+
+for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) await step(`uploads: a PDF invoice goes to Costs and Documents, once (${size.width}x${size.height})`, async () => {
+  const t = await open('index.html', size, house());
+  await upload(t.page, 'invoice.pdf');
+  assert.ok(await sheetFits(t.page), 'nothing is cut off at the side');
+  assert.equal((await kept(t.page, 'expenses')).length, 0, 'nothing is saved before the landlord confirms');
+  await t.page.click('#dc-save');
+  await t.page.getByText('Example Heating Ltd').first().waitFor();
+  const [cost] = await kept(t.page, 'expenses'), [doc] = await kept(t.page, 'documents');
+  assert.deepEqual([cost.amount, cost.date, cost.category, cost.propertyId, cost.docId], [183, '2026-12-03', 'repairs', 'p1', doc.id]);
+  assert.equal(doc.type, 'invoice');
+  await t.page.click('[data-action="expense"]');
+  await t.page.click('#rec-doc');
+  assert.ok(await t.page.locator('#do-open').isVisible(), 'the cost opens its document');
+  await t.page.click('.sheet-close');
+  // The same invoice again: the box is off, so it is filed but not counted twice.
+  await upload(t.page, 'invoice.pdf', 'cost');
+  assert.match(await t.page.locator('#dc-note').innerText(), /already in your costs/);
+  assert.equal(await t.page.locator('#dc-add').isChecked(), false);
+  await t.page.click('#dc-save');
+  await t.page.locator('[data-action="doc"]').nth(1).waitFor();
+  assert.equal((await kept(t.page, 'expenses')).length, 1);
+  assert.deepEqual(t.problems, []); assert.deepEqual(t.outside, []);
+  await t.ctx.close();
+});
+
+await step('uploads: a photo of a rent payment is recorded as rent received', async () => {
+  const t = await open('index.html', null, house());
+  await upload(t.page, 'rent.png', 'rent');
+  await t.page.click('#dc-save');
+  await t.page.locator('[data-action="payment"]').first().waitFor();
+  const [pay] = await kept(t.page, 'payments');
+  assert.deepEqual([pay.amount, pay.date, pay.propertyId], [1450, '2026-12-02', 'p1']);
+  assert.equal((await kept(t.page, 'expenses')).length, 0);
+  assert.deepEqual(t.problems, []); assert.deepEqual(t.outside, []);
+  await t.ctx.close();
+});
+
+for (const file of ['till-receipt.jpg', 'scan.pdf']) await step(`uploads: a photographed or scanned till receipt is read (${file})`, async () => {
+  const t = await open('index.html', null, house());
+  await upload(t.page, file);
+  assert.deepEqual([await t.page.inputValue('#dc-type'), await t.page.inputValue('#dc-amount'), await t.page.inputValue('#dc-date')], ['invoice', '26.73', '2026-11-14']);
+  assert.deepEqual(t.problems, []); assert.deepEqual(t.outside, []);
+  await t.ctx.close();
+});
+
+await step('uploads: a gas certificate updates the check, but never replaces a newer one', async () => {
+  const t = await open('index.html', null, house());
+  await upload(t.page, 'gas.pdf');
+  await t.page.click('#dc-save');
+  await t.page.waitForTimeout(300);
+  assert.equal((await kept(t.page, 'properties'))[0].compliance.gas, '2026-12-01');
+  await t.ctx.close();
+  const n = await open('index.html', null, house({ compliance: { gas: '2026-12-10' } }));
+  await upload(n.page, 'gas.pdf');
+  assert.match(await n.page.locator('#dc-note').innerText(), /newer check/);
+  await n.page.click('#dc-save');
+  await n.page.locator('[data-action="doc"]').first().waitFor();
+  assert.equal((await kept(n.page, 'properties'))[0].compliance.gas, '2026-12-10');
+  assert.deepEqual([...t.problems, ...n.problems], []);
+  await n.ctx.close();
+});
+
+await step('uploads: an invoice for an open repair finishes it with one cost, not two', async () => {
+  const t = await open('index.html', null, house() + `localStorage.setItem('issues', JSON.stringify([{ id: 'iss_1', propertyId: 'p1', title: 'Boiler not heating', detail: '', priority: 'urgent', status: 'booked', contractor: '', quote: null, cost: null, reported: '2026-12-01', doneOn: '' }]));`);
+  await upload(t.page, 'invoice.pdf');
+  await t.page.selectOption('#dc-issue', 'iss_1');
+  await t.page.click('#dc-save');
+  await t.page.waitForTimeout(300);
+  const costs = await kept(t.page, 'expenses'), [issue] = await kept(t.page, 'issues');
+  assert.equal(costs.length, 1); assert.equal(costs[0].issueId, 'iss_1'); assert.ok(costs[0].docId);
+  assert.deepEqual([issue.status, issue.cost, issue.doneOn], ['done', 183, '2026-12-03']);
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
+await step('uploads: if the reader cannot load, the form still works by hand', async () => {
+  const t = await open('index.html', null, house());
+  await t.page.route('**/reader/**', r => r.abort());
+  await upload(t.page, 'invoice.pdf');
+  assert.match(await t.page.locator('#dc-status').innerText(), /couldn’t read/);
+  await t.page.click('#dc-save');
+  assert.match(await t.page.locator('.sheet-error').innerText(), /Add the amount and the date/);
+  await t.page.fill('#dc-amount', '12.50'); await t.page.fill('#dc-date', '2026-12-01'); await t.page.fill('#dc-desc', 'Light bulbs');
+  await t.page.click('#dc-save');
+  await t.page.getByText('Light bulbs').first().waitFor();
+  assert.equal((await kept(t.page, 'expenses'))[0].amount, 12.5);
+  await t.ctx.close();
 });
 
 await step('chat sends only the question and the nation', async () => {
