@@ -230,3 +230,9 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Rent paid up to 31 days before a tenancy starts counts towards it (`countsFrom`, `currentLedger`), unless tracking began part way through the tenancy, the tenant before was still there, or they still owe rent. Use `currentLedger(p, …)` for the current tenant, never `rentLedger` on its own.
 - Move-in pack: the alarm test is never ticked in advance; it has to be done on the day.
 - Bottom bars set `--bar` (their height), which lifts the + button and the end of lists. No look change when no bar is showing.
+
+## Rent increase helper (22 Dec 2026, version 2026-12-22.5)
+- Money → Rent → "Raise the rent" (`raiseRentSheet`), England only. `earliestRentRise` in lib.js takes the latest of: notice day plus 2 months, tenancy start plus a year, last increase plus a year; then the next first day of a rental month. Numbers and sources are in `RENT_INCREASE` (rules.js), and its GOV.UK page is watched daily.
+- The law's test is 52 weeks (53 in some years, to stay near the anniversary of the first increase). RentUK uses a full year, which is never earlier. Do not shorten it to 52 weeks.
+- It only adds two dates (last day to give the notice, new rent starts). It never sends a notice, fills in the official form, or changes the recorded rent: the landlord does that under Tenancy → Rent once the new rent applies, because a tenant can challenge it.
+- Not covered: Wales, Scotland and Northern Ireland (different rules), rent not paid monthly, and whether the new rent is a fair market rent.

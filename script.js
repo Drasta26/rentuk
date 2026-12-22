@@ -604,6 +604,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="stat"><small>Received this month</small><strong>${money2(gotMonth)}</strong></div>
       </div>
       <p class="fine">Tracking from ${esc(ukDate(L.from))}.</p>
+      ${RentUKLib.nationOf(p) === 'england' ? `<button class="more-btn" data-action="raise-rent">Raise the rent${ICON.chevron}</button>` : ''}
       ${owedLine}
       ${list.length ? pager('payments', list, paymentRow) : '<p class="empty">No payments recorded yet.</p>'}`;
   }
@@ -991,6 +992,81 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
+  // England only: the earliest date a new rent can start, and what to write on the official form.
+  // RentUK never sends a notice and never changes the recorded rent from here.
+  function raiseRentSheet(p) {
+    const t = p && p.tenant;
+    if (!t || RentUKLib.nationOf(p) !== 'england') return;
+    const R = RentUKLib.RENT_INCREASE;
+    const rentNow = RentUKLib.rentAt(t, todayIso());
+    const startDay = t.leaseStart ? Number(t.leaseStart.slice(8)) : RentUKLib.dueDayOf(t);
+    const WHY = {
+      notice: `Your tenant must have at least ${R.noticeMonths} months’ notice.`,
+      'first-year': 'The rent can’t go up in the first year of a tenancy.',
+      'last-rise': 'The rent can go up only once a year.'
+    };
+    openSheet('Raise the rent', `
+      <p class="fine">Rent now: ${money2(rentNow)} a month. For private tenancies in England. Leave the last increase blank if there hasn’t been one.</p>
+      <div class="field-row">
+        ${field('rr-new', 'New rent (£)', 'number', '', 'inputmode="decimal" step="0.01" min="0"')}
+        ${field('rr-notice', 'Notice day', 'date', todayIso())}
+      </div>
+      <div class="field-row">
+        ${field('rr-start', 'Tenancy started', 'date', t.leaseStart)}
+        ${field('rr-last', 'Last increase', 'date', RentUKLib.rentRises(t).pop())}
+      </div>
+      ${field('rr-day', 'Rental month starts on day', 'number', startDay, 'inputmode="numeric" min="1" max="31"')}
+      <div class="note" id="rr-out" aria-live="polite"></div>
+      <p class="fine">Use ${R.form} every time, even if your tenant agrees, and keep proof that you gave it. They can ask a tribunal to decide if they think the new rent is too high. A guide, not legal advice: <a href="${esc(R.url)}" target="_blank" rel="noopener noreferrer">GOV.UK rules</a>, checked on ${esc(R.verified)}.</p>
+      <div class="sheet-actions">
+        <a class="btn btn-ghost" href="${esc(R.formPage.url)}" target="_blank" rel="noopener noreferrer">Get ${R.form}</a>
+        <button class="btn" id="rr-save">Add to my dates</button>
+      </div>`, s => {
+      const val = id => s.querySelector(id).value;
+      const work = () => {
+        const day = Number(val('#rr-day'));
+        if (!val('#rr-start')) return { msg: 'Add the date the tenancy started.' };
+        if (!val('#rr-notice')) return { msg: 'Add the day you will give notice.' };
+        if (val('#rr-start') > val('#rr-notice')) return { msg: 'The notice can’t be given before the tenancy started.' };
+        if (val('#rr-last') && val('#rr-last') < val('#rr-start')) return { msg: 'The last increase can’t be before the tenancy started.' };
+        if (!Number.isInteger(day) || day < 1 || day > 31) return { msg: 'The start day must be between 1 and 31.' };
+        return RentUKLib.earliestRentRise({ noticeOn: val('#rr-notice'), leaseStart: val('#rr-start'), lastRise: val('#rr-last'), periodDay: day })
+          || { msg: 'Check the dates above.' };
+      };
+      const live = () => {
+        const r = work(), rent = Math.round(parseFloat(val('#rr-new')) * 100) / 100, out = s.querySelector('#rr-out');
+        const err = s.querySelector('.sheet-error'); if (err) err.remove();
+        if (r.msg) { out.textContent = r.msg; return; }
+        const change = rent > rentNow && rentNow > 0 ? ` ${money2(rent)} is ${money2(rent - rentNow)} a month more (${((rent - rentNow) / rentNow * 100).toFixed(1)}%).`
+          : rent > 0 ? ' That is not more than the rent now, so this form is not needed.' : '';
+        out.innerHTML = `<strong>Earliest start: ${esc(ukDate(r.from))}</strong><br>${WHY[r.why]} It must also start on the first day of a rental month. Give the notice by ${esc(ukDate(r.noticeBy))}.${esc(change)}`;
+      };
+      // The rental month normally starts on the day of the month the tenancy began.
+      s.querySelector('#rr-start').addEventListener('input', () => { if (val('#rr-start')) s.querySelector('#rr-day').value = Number(val('#rr-start').slice(8)); });
+      s.querySelectorAll('input').forEach(i => i.addEventListener('input', live));
+      live();
+      s.querySelector('#rr-save').onclick = () => {
+        const r = work(), rent = Math.round(parseFloat(val('#rr-new')) * 100) / 100;
+        if (r.msg) return sheetError(s, r.msg);
+        if (!(rent > rentNow)) return sheetError(s, 'Add a new rent that is higher than the rent now.');
+        const add = (name, dueDate) => {
+          // Trying again with other figures replaces the open reminder instead of adding a second one.
+          const open = aobReminders.find(x => !x.completed && x.propertyId === p.id && x.name.startsWith(name.split(':')[0]));
+          if (open) Object.assign(open, { name, dueDate });
+          else aobReminders.push({ id: `aob_${Date.now()}_${aobReminders.length}`, name, dueDate, completed: false, propertyId: p.id });
+        };
+        add(`Rent notice: last day to give ${R.form}`, r.noticeBy);
+        add(`New rent starts: ${money2(rent)} a month`, r.from);
+        saveData(); closeSheet(); render();
+        openSheet('Dates added', `
+          <p class="story">Give your tenant ${R.form} by <strong>${esc(ukDate(r.noticeBy))}</strong>. The new rent of <strong>${money2(rent)}</strong> can start on <strong>${esc(ukDate(r.from))}</strong>.</p>
+          <p class="story">Both dates are on the Checks tab, under your checks. When the new rent starts, change it under Tenancy, Rent.</p>
+          <div class="sheet-actions"><a class="btn btn-ghost" href="${esc(R.formPage.url)}" target="_blank" rel="noopener noreferrer">Get ${R.form}</a><button class="btn" id="rr-done">Done</button></div>`,
+          d => { d.querySelector('#rr-done').onclick = closeSheet; });
+      };
+    });
+  }
+
   // `former` records money from someone who has moved out, so it never counts as the current tenant's rent.
   function paymentSheet(p, existing, former) {
     if (!p) return;
@@ -1097,6 +1173,7 @@ document.addEventListener('DOMContentLoaded', function() {
       },
       'add-payment': () => paymentSheet(p),
       'past-rent': () => pastRentSheet(p),
+      'raise-rent': () => raiseRentSheet(p),
       restore: pickBackup,
       'tenant-rent': () => tenantSheet(p, 'rent'),
       repairs: () => { screen = 'property'; propView = 'repairs'; render(true); },

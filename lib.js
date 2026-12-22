@@ -282,6 +282,32 @@
       .map(r => ({ from: r.from, amount: parseFloat(r.amount) })).sort((a, b) => a.from.localeCompare(b.from)) : [];
     return { base, list };
   }
+  // ---- Rent increase dates, England only (rules.js, RENT_INCREASE) ----
+  // Dates the rent went up, oldest first. Cuts do not count.
+  function rentRises(t) {
+    const { list } = rentHistoryOf(t);
+    return list.filter((r, i) => i > 0 && r.amount > list[i - 1].amount).map(r => r.from);
+  }
+  // The earliest date a new rent can start if the notice is given on `noticeOn`. It must be all of:
+  // two months after the notice; a year after the tenancy began; a year after the last rise; the first day of a rental month.
+  // A full year is never earlier than the form's 52-week rule, so the date errs on the late (safe) side.
+  function earliestRentRise({ noticeOn, leaseStart, lastRise, periodDay }) {
+    if (!date(noticeOn) || !date(leaseStart) || leaseStart > noticeOn) return null;
+    const { noticeMonths, gapMonths } = RULES.RENT_INCREASE;
+    const limits = [
+      { why: 'notice', on: addMonths(noticeOn, noticeMonths) },
+      { why: 'first-year', on: addMonths(leaseStart, gapMonths) }
+    ];
+    if (date(lastRise)) limits.push({ why: 'last-rise', on: addMonths(lastRise, gapMonths) });
+    const limit = limits.reduce((a, b) => (b.on > a.on ? b : a));
+    const day = periodDay >= 1 && periodDay <= 31 ? Math.floor(periodDay) : Number(leaseStart.slice(8));
+    const from = dueDates(limit.on, addDays(limit.on, 62), day)[0];
+    if (!from) return null;
+    // The last day the notice can be given for that start date.
+    let noticeBy = addMonths(from, -noticeMonths);
+    while (addMonths(noticeBy, noticeMonths) > from) noticeBy = addDays(noticeBy, -1);
+    return { from, noticeBy, why: limit.why, limit: limit.on, day };
+  }
   function rentAt(t, iso) {
     const { base, list } = rentHistoryOf(t);
     let amount = list.length ? list[0].amount : base;
@@ -862,7 +888,7 @@
     return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(String(locked.iv)) }, key, unb64(String(locked.data))));
   }
 
-  const RentUKLib = { currentLedger, tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  const RentUKLib = { currentLedger, RENT_INCREASE: RULES.RENT_INCREASE, rentRises, earliestRentRise, tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, mtdTotals, buildXlsx, crc32, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 

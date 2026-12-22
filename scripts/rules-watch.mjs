@@ -38,6 +38,7 @@ export function sourceUrls(rules) {
     else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) (k === 'url' && typeof x === 'string') ? urls.add(x) : walk(x);
   };
   walk(rules.NATION_RULES);
+  if (rules.RENT_INCREASE) urls.add(rules.RENT_INCREASE.url);
   return [...urls].sort();
 }
 

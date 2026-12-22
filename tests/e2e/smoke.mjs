@@ -671,6 +671,44 @@ await step('uploads: if the reader cannot load, the form still works by hand', a
   await t.ctx.close();
 });
 
+for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+  await step(`rent increase helper: earliest date, two reminders, no second set (${size.width}x${size.height})`, async () => {
+    const t = await open('index.html', size, house());
+    const start = async () => { await tab(t.page, 'Money'); await t.page.click('[data-money="rent"]'); await t.page.click('[data-action="raise-rent"]'); };
+    const out = () => t.page.locator('#rr-out').innerText();
+    await start();
+    // Tenancy began 1 November 2026, so the first year is what holds it back.
+    assert.match(await out(), /Earliest start: 1 Nov 2027/);
+    assert.match(await out(), /first year/);
+    assert.match(await out(), /by 1 Sept? 2027/);
+    await t.page.click('#rr-save');
+    assert.match(await t.page.locator('.sheet-error').innerText(), /higher than the rent now/);
+    await t.page.fill('#rr-start', '2024-06-20'); assert.equal(await t.page.inputValue('#rr-day'), '20'); await t.page.fill('#rr-new', '1500');
+    assert.match(await out(), /Earliest start: 20 Feb 2027/);
+    assert.match(await out(), /£50(\.00)? a month more \(3\.4%\)/);
+    assert.equal(await t.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await t.page.click('#rr-save');
+    assert.match(await t.page.locator('#sheet').innerText(), /Dates added[\s\S]*20 Dec 2026[\s\S]*20 Feb 2027/);
+    await t.page.click('#rr-done');
+    await start();
+    await t.page.fill('#rr-start', '2024-06-20'); await t.page.fill('#rr-new', '1525');
+    await t.page.click('#rr-save');
+    assert.deepEqual((await kept(t.page, 'aobReminders')).map(x => [x.name, x.dueDate, x.propertyId]), [
+      ['Rent notice: last day to give Form 4A', '2026-12-20', 'p1'], ['New rent starts: £1,525.00 a month', '2027-02-20', 'p1']]);
+    assert.equal(String((await kept(t.page, 'properties'))[0].tenant.rentAmount), '1450', 'the recorded rent is untouched');
+    assert.deepEqual(t.problems, []); assert.deepEqual(t.outside, []);
+    await t.ctx.close();
+  });
+}
+
+await step('rent increase helper: England only', async () => {
+  const t = await open('index.html', null, house({ nation: 'wales' }));
+  await tab(t.page, 'Money');
+  await t.page.locator('[data-action="add-payment"]').waitFor();
+  assert.equal(await t.page.locator('[data-action="raise-rent"]').count(), 0);
+  await t.ctx.close();
+});
+
 await step('chat sends only the question and the nation', async () => {
   const t = await open('index.html?demo');
   await tab(t.page, 'Ask');
