@@ -282,6 +282,15 @@
       .map(r => ({ from: r.from, amount: parseFloat(r.amount) })).sort((a, b) => a.from.localeCompare(b.from)) : [];
     return { base, list };
   }
+  // The rent history after an edit. A new amount counts from `from`, replacing anything recorded on or after that day.
+  // With the amount unchanged and a date picked by the landlord (`dateEdited`), the last change moves to that date.
+  function changeRent(t, amount, from, dateEdited) {
+    const { base, list } = rentHistoryOf(t);
+    const history = list.length ? list : [{ from: rentFromOf(t) || from, amount: base }];
+    if (amount === base && !(dateEdited && history.length > 1)) return t.rentHistory;
+    const before = amount === base ? history.slice(0, -1) : history;
+    return [...before.filter(r => r.from < from), { from, amount }];
+  }
   // ---- Rent increase dates, England only (rules.js, RENT_INCREASE) ----
   // Dates the rent went up, oldest first. Cuts do not count.
   function rentRises(t) {
@@ -888,7 +897,7 @@
     return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(String(locked.iv)) }, key, unb64(String(locked.data))));
   }
 
-  const RentUKLib = { currentLedger, RENT_INCREASE: RULES.RENT_INCREASE, rentRises, earliestRentRise, tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  const RentUKLib = { currentLedger, RENT_INCREASE: RULES.RENT_INCREASE, rentRises, earliestRentRise, tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, changeRent, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, mtdTotals, buildXlsx, crc32, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 
