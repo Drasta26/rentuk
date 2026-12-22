@@ -26,7 +26,10 @@ const base = `http://127.0.0.1:${server.address().port}/`;
 
 const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH, args: ['--no-sandbox'] } : {});
 let failed = false;
-const step = async (name, fn) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
+// SHARD=2/4 runs every fourth step starting at the second, so four copies side by side cover them all.
+const [shard, shards] = (process.env.SHARD || '1/1').split('/').map(Number);
+let stepNo = 0;
+const step = async (name, fn) => { if (process.env.ONLY && !name.includes(process.env.ONLY)) return; if (stepNo++ % shards !== shard - 1) return;
   try { await fn(); console.log('ok   ' + name); } catch (e) { failed = true; console.log('FAIL ' + name + '\n     ' + String(e.stack).split('\n').slice(0,6).join(' / ')); }
 };
 
@@ -740,6 +743,120 @@ await step('rent increase helper: England only', async () => {
   await tab(t.page, 'Money');
   await t.page.locator('[data-action="add-payment"]').waitFor();
   assert.equal(await t.page.locator('[data-action="raise-rent"]').count(), 0);
+  await t.ctx.close();
+});
+
+// From the five-landlord test (22 Dec 2026): putting mistakes right after they are saved.
+await step('deleting asks first, and Cancel goes back to the form', async () => {
+  const t = await open('index.html', { width: 320, height: 568 }, seed({
+    rentukLastBackup: String(Date.parse('2026-12-18')),
+    properties: [{ id: 'p1', name: 'Test house', nation: 'england', tenant: { name: 'Jo', rentAmount: '900', rentFrom: '2026-12-01' }, compliance: {} }],
+    payments: [{ id: 'a', propertyId: 'p1', date: '2026-12-01', amount: 900, note: '' }]
+  }));
+  await tab(t.page, 'Money');
+  await t.page.click('[data-action="payment"]');
+  await t.page.click('#pay-del');
+  assert.match(await t.page.locator('#sheet').innerText(), /£900\.00 received on 1 Dec 2026/);
+  await t.page.click('#cd-no');
+  assert.equal(await t.page.inputValue('#pay-amount'), '900');
+  await t.page.click('#pay-del');
+  await t.page.click('#cd-yes');
+  assert.deepEqual(await kept(t.page, 'payments'), []);
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
+await step('a wrong rent is fixed for every month, and a wrong end of tenancy is undone', async () => {
+  const t = await open('index.html', null, seed({
+    rentukLastBackup: String(Date.parse('2026-12-18')),
+    properties: [{ id: 'p1', name: 'Test house', nation: 'england', tenant: { name: 'Jo', rentAmount: '75', leaseStart: '2026-10-01', rentFrom: '2026-10-01' }, compliance: { alarms: true } }]
+  }));
+  await tab(t.page, 'Money');
+  await t.page.click('[data-action="tenant-rent"]');
+  await t.page.fill('#t-rent', '');
+  await t.page.click('#t-save');
+  assert.match(await t.page.locator('.sheet-error').innerText(), /Add the monthly rent/);
+  await t.page.check('#t-fix');
+  assert.equal(await t.page.locator('#t-change').isVisible(), false);
+  await t.page.fill('#t-rent', '750');
+  await t.page.click('#t-save');
+  assert.match(await t.page.locator('#main').innerText(), /£2,250/, 'three months at £750');
+  await t.page.click('[data-action="tenant-rent"]');
+  await t.page.click('#t-end-tenancy');
+  await t.page.fill('#e-date', '2026-09-01');
+  await t.page.click('#e-yes');
+  assert.match(await t.page.locator('.sheet-error').innerText(), /before the tenancy started/);
+  await t.page.fill('#e-date', '2026-12-10');
+  await t.page.click('#e-yes');
+  assert.equal((await kept(t.page, 'properties'))[0].tenant, null);
+  await tab(t.page, 'Property');
+  await t.page.click('[data-action="tenant"]');
+  await t.page.click('#t-undo');
+  const [p] = await kept(t.page, 'properties');
+  assert.equal(p.tenant.name, 'Jo'); assert.equal(p.tenant.endedOn, undefined); assert.deepEqual(p.compliance, { alarms: true });
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
+await step('correcting the tenancy start moves the due day and the tracking date with it', async () => {
+  const t = await open('index.html', null, seed({
+    rentukLastBackup: String(Date.parse('2026-12-18')),
+    properties: [{ id: 'p1', name: 'Test house', nation: 'england', tenant: { name: 'Jo', rentAmount: '900', leaseStart: '2026-12-14', rentFrom: '2026-12-14', rentDueDay: 14 }, compliance: {} }]
+  }));
+  await tab(t.page, 'Money');
+  await t.page.click('[data-action="tenant-rent"]');
+  await t.page.click('[data-ttab="who"]');
+  await t.page.fill('#t-start', '2026-12-10');
+  await t.page.click('#t-save');
+  const [{ tenant }] = await kept(t.page, 'properties');
+  assert.deepEqual([tenant.leaseStart, tenant.rentFrom, tenant.rentDueDay], ['2026-12-10', '2026-12-10', 10]);
+  await t.ctx.close();
+});
+
+await step('a cost can move to the right property, and a repair and its cost stay in step', async () => {
+  const t = await open('index.html', null, seed({
+    rentukLastBackup: String(Date.parse('2026-12-18')),
+    properties: ['p1', 'p2'].map(id => ({ id, name: 'House ' + id, nation: 'england', tenant: null, compliance: {} })), currentPropertyId: 'p1',
+    issues: [{ id: 'i1', propertyId: 'p1', title: 'Boiler', priority: 'soon', status: 'done', cost: 180, reported: '2026-12-01', doneOn: '2026-12-02' }],
+    expenses: [{ id: 'x1', propertyId: 'p1', date: '2026-12-02', amount: 180, description: 'Boiler', category: 'repairs', issueId: 'i1' }, { id: 'x2', propertyId: 'p1', date: '2026-12-01', amount: 40, description: 'Paint', category: 'other' }]
+  }));
+  await tab(t.page, 'Money');
+  await t.page.click('[data-money="expenses"]');
+  await t.page.getByText('Boiler').click();
+  await t.page.fill('#x-amount', '200');
+  await t.page.click('#x-save');
+  assert.equal((await kept(t.page, 'issues'))[0].cost, 200);
+  await t.page.getByText('Paint').click();
+  await t.page.fill('#x-date', '2062-12-01');
+  await t.page.selectOption('#x-prop', 'p2');
+  await t.page.click('#x-save');
+  assert.match(await t.page.locator('.sheet-error').innerText(), /future/);
+  await t.page.fill('#x-date', '2026-12-01');
+  await t.page.click('#x-save');
+  assert.equal((await kept(t.page, 'expenses'))[1].propertyId, 'p2');
+  assert.equal(await t.page.locator('#prop-chip-name').innerText(), 'House p2');
+  assert.deepEqual(t.problems, []);
+  await t.ctx.close();
+});
+
+await step('the phone Back button closes the form, then goes Home, then leaves', async () => {
+  const t = await open('index.html', null, seed({
+    rentukLastBackup: String(Date.parse('2026-12-18')),
+    properties: [{ id: 'p1', name: 'Test house', nation: 'england', tenant: null, compliance: {} }]
+  }));
+  const back = async () => { await t.page.goBack(); await t.page.waitForTimeout(200); };
+  await tab(t.page, 'Money');
+  await t.page.click('[data-money="expenses"]');
+  await t.page.click('[data-action="add-expense"]');
+  await t.page.waitForTimeout(100);
+  await back();
+  assert.equal(await t.page.locator('#sheet').count(), 0);
+  assert.ok(await t.page.locator('[data-money="expenses"].on').isVisible(), 'still on Costs');
+  await back();
+  assert.ok(await t.page.locator('.hello').isVisible(), 'Home');
+  assert.deepEqual(t.problems, []);
+  await back();
+  assert.doesNotMatch(t.page.url(), /index\.html/);
   await t.ctx.close();
 });
 

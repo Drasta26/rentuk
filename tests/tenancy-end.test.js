@@ -11,7 +11,7 @@ test('per-tenant checks are cleared, property checks stay', () => {
   const p = endTenancy({ id: 'p', tenant: old, compliance: { gas: '2026-09-01', licence: true, rightToRent: true, deposit: 'na', alarms: true } }, '2026-10-05', 'ten_1');
   assert.deepEqual(p.compliance, { gas: '2026-09-01', licence: true });
   assert.equal(p.tenant, null);
-  assert.deepEqual(p.pastTenants, [{ ...old, id: 'ten_1', endedOn: '2026-10-05' }]);
+  assert.deepEqual(p.pastTenants, [{ ...old, id: 'ten_1', endedOn: '2026-10-05', checks: { rightToRent: true, deposit: 'na', alarms: true } }]);
 });
 
 test('the tax estimate counts a former tenancy and the next one, with no day counted twice', () => {

@@ -242,3 +242,18 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Money → Rent → "Edit rent amount" (all nations) opens the tenancy sheet on its Rent tab. The old way still works: Property → Tenant → "Edit tenant and rent" → Rent.
 - `changeRent` in `lib.js`: a new amount counts from its date and replaces later entries. Changing only the date moves the last change. To fix a wrong amount, pick the date the right one began.
 - "Record a payment" fills in the rent in force today, not a future one.
+
+## Five-landlord test, two rounds (22 Dec 2026, version 2026-12-22.7; owner asked for test, fix, repeat; no design changes)
+- Deleting a payment, cost, repair or date asks first (`confirmDelete`); Cancel reopens the form. Never delete on one tap.
+- Rent due today shows amber "due today" and is overdue from the next day (`dueToday` and `overdue` from `rentLedger`; `arrears` is still the sum of both). Nothing is due before the tenancy starts (`rentFromOf`).
+- "I'm fixing a wrong amount" on the Rent tab uses `correctRent` (replaces the amount for its whole time); a real change still uses `changeRent`. Show the rent in force with `rentAt(t, today)`, never `rentAmount`, which can be a rise that has not started. `nextRent` gives a planned change.
+- Correcting the tenancy start also moves the tracking date and due day when they came from it. Rent can't be saved blank.
+- A tenancy ended by mistake can be brought back (`reopenTenancy`) until someone new moves in. `endTenancy` keeps the per-tenant checks on the past tenancy (`checks`) and keeps an existing tenancy id. An end date before the start is refused.
+- Costs, payments and repairs can be moved to another property (`moveField`, `moveTo`); an attached document moves too. A repair and its cost stay in step both ways.
+- Costs: more than £0, rounded to pence, not in the future. A deposit check goes back to "not recorded" when a deposit is added after "none", or its protected date is removed.
+- Dates that belong to every property are listed once on Home ("All properties"); equal-priority tasks are in date order.
+- Tax estimate uses each rent only for the days it applied. The property report leaves mortgage interest out of costs, as the tax summary does. The tax help says Scottish rates differ and that higher property rates are planned from April 2027 (GOV.UK, not used in the sums).
+- Phone Back button: one history entry is held while something is open (`LAYERS`, `holdBack`). Add any new full-screen view to `LAYERS`.
+- Closing setup keeps the answers in memory until it is finished or the page closes. An EPC with no rating says "add its rating". Two phone numbers give Call and Text for each (`phonesIn`).
+- `SHARD=1/4 npm run e2e` runs a quarter of the smoke steps, so four can run side by side.
+- Not tested on a real phone. Known gap: at double-size text some rows are still cramped.

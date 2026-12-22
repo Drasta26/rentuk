@@ -293,7 +293,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .stack .btn { width: 100%; }
 /* Add a document: only the fields that fit the kind of paper are shown */
-.sheet .field[hidden], .sheet .field-row[hidden], .sheet .stack[hidden], .check-line[hidden], .sheet .fine[hidden], .sheet .btn[hidden] { display: none; }
+.sheet .field[hidden], .sheet .field-row[hidden], .sheet .stack[hidden], .check-line[hidden], .sheet .fine[hidden], .sheet .btn[hidden], .sheet label[hidden] { display: none; }
 .check-line { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 600; color: var(--text); }
 .check-line input { width: 24px; height: 24px; flex-shrink: 0; accent-color: #4f46e5; }
 .story { color: var(--muted); line-height: 1.6; }
@@ -726,6 +726,7 @@ body:has(.wizard-overlay, .sheet-overlay, #chat-screen, #custom-alert) :is(#pwa-
 .rent-card.tone-bad { border-color: rgba(220, 38, 38, 0.35); background: linear-gradient(150deg, rgba(254, 242, 242, 0.95), rgba(255, 255, 255, 0.7)); }
 .rent-card.tone-bad strong, .t-bad { color: var(--bad); }
 .rent-card.tone-ok strong { color: var(--ok); }
+.rent-card.tone-warn strong { color: var(--warn); }
 .amount-in { color: var(--ok); font-weight: 700; }
 .empty-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 24px 18px; border-radius: var(--radius); }
 .empty-card h2 { font-size: 1.2rem; font-weight: 800; }
@@ -1049,3 +1050,13 @@ html::before {
 #print-view .pv-thanks-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 8px; }
 #print-view .pv-thanks-row .btn { flex: 1 1 220px; }
 @media print { body.printing-view #print-view .pv-thanks { display: none; } }
+
+/* Very large text (browser or phone text size turned up): tab names stay inside their tabs, and nothing runs off the side. */
+.tabbar button { min-width: 0; font-size: min(0.7rem, 3.4vw, 16px); }
+.tabbar button span { max-width: 100%; }
+.screen-property .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* The six tiles never squash their own text: if there is no room (a small phone with a bar showing), the screen scrolls. */
+.screen-property .tiles { grid-template-rows: repeat(3, minmax(min-content, 1fr)); min-height: min-content; }
+.pwa-bar p { font-size: min(0.95rem, 19px); }
+.pwa-bar .btn { font-size: min(1rem, 19px); white-space: nowrap; }
+.brand { font-size: min(1.15rem, 6vw); }
