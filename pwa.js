@@ -53,6 +53,7 @@
     if (space === barSpace) return;
     barSpace = space;
     document.documentElement.style.setProperty('--bar', space + 'px');
+    document.documentElement.classList.toggle('has-bar', space > 0);
     window.dispatchEvent(new Event('resize')); // the app fits its lists to the new space
   }
   new MutationObserver(makeRoom).observe(document.body, { childList: true });

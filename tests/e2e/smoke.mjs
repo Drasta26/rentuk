@@ -681,17 +681,17 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
     const out = () => t.page.locator('#rr-out').innerText();
     await start();
     // Tenancy began 1 November 2026, so the first year is what holds it back.
-    assert.match(await out(), /Earliest start: 1 Nov 2027/);
+    assert.match(await out(), /Earliest start: 1\sNov\s2027/);
     assert.match(await out(), /first year/);
-    assert.match(await out(), /by 1 Sept? 2027/);
+    assert.match(await out(), /by 1\sSept?\s2027/);
     await t.page.click('#rr-save');
     assert.match(await t.page.locator('.sheet-error').innerText(), /higher than the rent now/);
     await t.page.fill('#rr-start', '2024-06-20'); assert.equal(await t.page.inputValue('#rr-day'), '20'); await t.page.fill('#rr-new', '1500');
-    assert.match(await out(), /Earliest start: 20 Feb 2027/);
+    assert.match(await out(), /Earliest start: 20\sFeb\s2027/);
     assert.match(await out(), /£50(\.00)? a month more \(3\.4%\)/);
     assert.equal(await t.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await t.page.click('#rr-save');
-    assert.match(await t.page.locator('#sheet').innerText(), /Dates added[\s\S]*20 Dec 2026[\s\S]*20 Feb 2027/);
+    assert.match(await t.page.locator('#sheet').innerText(), /Dates added[\s\S]*20\sDec\s2026[\s\S]*20\sFeb\s2027/);
     await t.page.click('#rr-done');
     await start();
     await t.page.fill('#rr-start', '2024-06-20'); await t.page.fill('#rr-new', '1525');
@@ -756,7 +756,7 @@ await step('deleting asks first, and Cancel goes back to the form', async () => 
   await tab(t.page, 'Money');
   await t.page.click('[data-action="payment"]');
   await t.page.click('#pay-del');
-  assert.match(await t.page.locator('#sheet').innerText(), /£900\.00 received on 1 Dec 2026/);
+  assert.match(await t.page.locator('#sheet').innerText(), /£900\.00 received on 1\sDec\s2026/);
   await t.page.click('#cd-no');
   assert.equal(await t.page.inputValue('#pay-amount'), '900');
   await t.page.click('#pay-del');
@@ -874,10 +874,10 @@ await step('a repeating cost is entered once, fills in what is due, and can be c
   await t.page.fill('#x-amount', '412.50');
   await t.page.fill('#x-date', '2026-10-05');
   await t.page.selectOption('#x-repeat', 'monthly');
-  assert.match(await t.page.locator('#x-next').innerText(), /Adds 2 more up to today\. Next one: 5 Jan 2027/);
+  assert.match(await t.page.locator('#x-next').innerText(), /Adds 2 more up to today\. Next one: 5\sJan\s2027/);
   await t.page.click('#x-save');
   assert.deepEqual((await costs()).map(e => e.date), ['2026-10-05', '2026-11-05', '2026-12-05']);
-  assert.match(await t.page.locator('#main').innerText(), /repeats monthly/);
+  assert.match(await t.page.locator('#main').innerText(), /repeats\smonthly/);
   // Paid two days early this month: the plan does not move, and the new amount is used next time.
   await openNewest();
   await t.page.fill('#x-date', '2026-12-03');
@@ -892,7 +892,7 @@ await step('a repeating cost is entered once, fills in what is due, and can be c
   assert.match(await t.page.locator('#main').innerText(), /Added for you: 1 repeating cost\./);
   await openNewest();
   await t.page.click('#x-del');
-  assert.match(await t.page.locator('.sheet').innerText(), /carries on from 5 Feb 2027/);
+  assert.match(await t.page.locator('.sheet').innerText(), /carries on from 5\sFeb\s2027/);
   await t.page.click('#cd-yes');
   await openNewest();
   await t.page.check('#x-all');
@@ -903,6 +903,39 @@ await step('a repeating cost is entered once, fills in what is due, and can be c
   assert.deepEqual([list.length, list.every(e => e.amount === 400), list.some(e => e.repeat)], [3, true, false]);
   assert.deepEqual(t.problems, []);
   await t.ctx.close();
+});
+
+// Layout check (22 Dec 2026): faults the owner saw by eye, at the size of an iPhone browser with its bars showing.
+await step('forms open at the top with their buttons in view, and nothing is cut off at the side', async () => {
+  for (const [width, height] of [[402, 688], [375, 553], [320, 568]]) {
+    const t = await open('index.html?demo', { width, height });
+    const at = `${width}x${height}`;
+    const box = sel => t.page.locator(sel).first().boundingBox();
+    const menu = await box('.topbar [data-action="menu"]');
+    assert.ok(menu.x + menu.width <= width - 8, `${at}: the menu button is inside the screen`);
+    const check = async (name, button) => {
+      await t.page.waitForTimeout(400);
+      assert.equal(await t.page.evaluate(() => document.querySelector('#sheet .sheet').scrollTop), 0, `${at}: ${name} opens at the top`);
+      if (button) { const b = await box(button); assert.ok(b.y >= 0 && b.y + b.height <= height, `${at}: ${name} button is in view`); }
+      const wide = await t.page.evaluate(() => { const s = document.querySelector('#sheet .sheet'); return s.scrollWidth - s.clientWidth; });
+      assert.ok(wide <= 0, `${at}: ${name} fits the width`);
+      await t.page.click('.sheet-close');
+    };
+    await tab(t.page, 'Checks');
+    await t.page.locator('[data-action="check-info"]').first().click();
+    await check('a check');
+    await tab(t.page, 'Money');
+    await t.page.click('[data-money="rent"]');
+    await t.page.click('[data-action="raise-rent"]');
+    await check('raise the rent', '#sheet .sheet-actions .btn:last-child');
+    await t.page.click('[data-money="expenses"]');
+    await t.page.locator('[data-action="expense"]').first().click();
+    await check('a cost', '#x-save');
+    await t.page.click('[data-money="tax"]');
+    await t.page.click('[data-action="mtd-steps"]');
+    await check('Making Tax Digital steps');
+    await t.ctx.close();
+  }
 });
 
 await step('chat sends only the question and the nation', async () => {

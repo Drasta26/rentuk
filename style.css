@@ -20,6 +20,7 @@
   --ok: #059669;
   --warn: #d97706;
   --bad: #dc2626;
+  --ok-text: #047857; --warn-text: #b45309; /* the same colours, dark enough to read as words on a pale card */
   --radius: 24px;
   --radius-sm: 16px;
   /* names kept for older parts (wizard, share card) */
@@ -128,7 +129,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .sub-h { font-size: 0.95rem; font-weight: 600; color: var(--muted); }
 .fine { color: var(--muted); font-size: 0.78rem; line-height: 1.4; }
 .empty { color: var(--muted); text-align: center; padding: 28px 12px; line-height: 1.5; }
-.tone-ok { color: var(--ok); } .tone-warn { color: var(--warn); } .tone-bad { color: var(--bad); }
+.tone-ok { color: var(--ok-text); } .tone-warn { color: var(--warn-text); } .tone-bad { color: var(--bad); }
 .grow { flex: 1; min-width: 0; }
 
 /* ---- Home ---- */
@@ -217,7 +218,7 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .stat { padding: 12px; border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 4px; }
 .stat small { font-size: 0.72rem; }
 .stat strong { font-size: 1.08rem; }
-.stat-hi strong { color: var(--ok); }
+.stat-hi strong { color: var(--ok-text); }
 .big-stat { padding: 20px; border-radius: var(--radius); display: flex; flex-direction: column; gap: 4px; }
 .big-stat strong { font-size: 2.5rem; font-weight: 800; letter-spacing: -0.03em; }
 .panel { padding: 14px 16px; border-radius: var(--radius-sm); }
@@ -727,9 +728,9 @@ body:has(.wizard-overlay, .sheet-overlay, #chat-screen, #custom-alert) :is(#pwa-
 .rent-card .btn svg { width: 18px; height: 18px; }
 .rent-card.tone-bad { border-color: rgba(220, 38, 38, 0.35); background: linear-gradient(150deg, rgba(254, 242, 242, 0.95), rgba(255, 255, 255, 0.7)); }
 .rent-card.tone-bad strong, .t-bad { color: var(--bad); }
-.rent-card.tone-ok strong { color: var(--ok); }
-.rent-card.tone-warn strong { color: var(--warn); }
-.amount-in { color: var(--ok); font-weight: 700; }
+.rent-card.tone-ok strong { color: var(--ok-text); }
+.rent-card.tone-warn strong { color: var(--warn-text); }
+.amount-in { color: var(--ok-text); font-weight: 700; }
 .empty-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 24px 18px; border-radius: var(--radius); }
 .empty-card h2 { font-size: 1.2rem; font-weight: 800; }
 .empty-card p { color: var(--muted); font-size: 0.92rem; line-height: 1.45; }
@@ -743,7 +744,7 @@ body:has(.wizard-overlay, .sheet-overlay, #chat-screen, #custom-alert) :is(#pwa-
 .st { font-weight: 700; }
 .st-warn { color: #b45309; }
 .st-info { color: var(--brand-text); }
-.st-ok { color: var(--ok); }
+.st-ok { color: var(--ok-text); }
 .seg-3 { grid-template-columns: repeat(3, 1fr); }
 .seg-4 { grid-template-columns: repeat(4, 1fr); }
 .seg-4 button { font-size: 0.82rem; padding: 0 2px; }
@@ -769,15 +770,13 @@ body:has(.wizard-overlay, .sheet-overlay, #chat-screen, #custom-alert) :is(#pwa-
 .screen-home .tagline-line { margin-top: auto; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 4px 16px; }
 
-.btn-row { display: flex; flex-wrap: wrap; gap: 4px 16px; }
-
 /* ---- Iteration 5: nation-aware checks ---- */
 .dot-na { background: #cbd5e1 !important; }
 .dot-unverified { background: #a78bfa !important; }
 .dot-action { background: var(--bad) !important; }
 .st-expired, .st-action { color: var(--bad) !important; }
 .st-soon, .st-missing, .st-unverified { color: #b45309 !important; }
-.st-ok { color: var(--ok); }
+.st-ok { color: var(--ok-text); }
 .st-na { color: var(--muted); }
 .gp { font-style: normal; font-weight: 600; font-size: 0.7rem; color: var(--muted); background: var(--tint); padding: 1px 6px; border-radius: 999px; vertical-align: 2px; }
 .kind-badge { display: inline-block; width: fit-content; padding: 4px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
@@ -799,7 +798,8 @@ body:has(.wizard-overlay, .sheet-overlay, #chat-screen, #custom-alert) :is(#pwa-
   .screen-property .prop-head { padding: 12px 14px; }
   .screen-property .prop-head h2 { font-size: 1.15rem; }
   .screen-money { gap: 8px; }
-  .rent-card { padding: 12px 14px; gap: 8px; }
+  .rent-card { flex-direction: row; align-items: center; padding: 12px 14px; gap: 8px; }
+  .rent-card .btn { min-height: 46px; padding: 0 14px; font-size: 0.92rem; }
   .rent-card strong { font-size: 1.4rem; }
   .screen-money .stat { padding: 9px 10px; }
 }
@@ -1062,3 +1062,60 @@ html::before {
 .pwa-bar p { font-size: min(0.95rem, 19px); }
 .pwa-bar .btn { font-size: min(1rem, 19px); white-space: nowrap; }
 .brand { font-size: min(1.15rem, 6vw); }
+
+/* ---- Layout check (22 Dec 2026): nothing squashed, cut off or out of line ---- */
+/* Icons on coloured squares stay white inside lists. */
+.pick .ichip svg { color: #fff; }
+.tile-sky .t-bad { color: #991b1b; }
+/* The solid colour lets words pass under the title and buttons without showing through. */
+:root { --sheet-solid: #f0f1f9; }
+/* A form taller than the screen: title and buttons stay in view and the middle scrolls between them. */
+.sheet.scrolls, .wizard.scrolls { scroll-padding: 76px 0 92px; }
+.sheet.scrolls, .wizard.scrolls { background: var(--sheet-solid); }
+.sheet.scrolls > .sheet-head, .sheet.scrolls > .sheet-actions, .wizard.scrolls > .wizard-actions {
+  position: sticky; z-index: 3; background: var(--sheet-solid); /* same colour as the form, so no band shows */
+}
+.sheet.scrolls > .sheet-head { top: -20px; margin: -20px -18px -6px; padding: 16px 18px 8px; }
+.sheet.scrolls > .sheet-actions { bottom: -20px; margin: 0 -18px -8px; padding: 10px 18px 18px; }
+.sheet.scrolls > .sheet-actions:last-child { bottom: -20px; margin-bottom: -20px; padding-bottom: 18px; }
+.wizard.scrolls > .wizard-actions { bottom: -20px; margin: 12px -22px -20px; padding: 10px 22px 18px; }
+@media (max-height: 420px) { .sheet.scrolls > *, .wizard.scrolls > * { position: static !important; } .wizard.scrolls > .wizard-close { position: absolute !important; } }
+/* Cancel is not a warning, so it is not red. */
+.btn-cancel { color: var(--muted); }
+/* Setup: the bar stops short of the close button, and tick boxes line up with their words. */
+.wizard-progress { margin-right: 40px; }
+.wizard-close { top: 8px; right: 10px; }
+.wizard .wizard-na { margin-top: -4px; }
+.wizard .wizard-na input { width: 22px; min-height: 0; height: 22px; margin: 0; padding: 0; flex-shrink: 0; accent-color: #4f46e5; }
+.wizard a:not(.btn), .sheet .story a, .restore-guide a { color: var(--brand-text); font-weight: 600; }
+.restore-guide li { align-items: flex-start; }
+/* No single word or half a date left alone on the last line. */
+.hero-task small, .attn-row small, .empty-card p, .screen-head p, .sheet-head h3, .restore-guide small, .all-clear p, .wizard h3 { text-wrap: balance; }
+.story, .fine { text-wrap: pretty; }
+/* Links with an icon keep the icon beside the first word when they wrap. */
+.link-btn { text-align: left; }
+.link-btn svg { flex-shrink: 0; }
+.sheet .stack .link-btn { justify-content: center; }
+/* While a bottom bar is showing there is less room: the tagline and the Tax shortcut give way to it. */
+@media (max-height: 760px) { .has-bar .screen-home .tagline-line, .has-bar .fab-tax { display: none; } }
+.nowrap { white-space: nowrap; }
+.about-links { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+@media (max-width: 390px) { .pwa-bar p { font-size: 0.88rem; line-height: 1.3; } }
+/* Narrow phones: the message bar gives its words more room, so it stays short. */
+@media (max-width: 360px) {
+  .pwa-bar { width: calc(100% - 20px); gap: 6px; padding: 10px 4px 10px 14px; }
+  .pwa-bar p { font-size: 0.85rem; line-height: 1.3; }
+  .pwa-bar .btn { padding: 0 12px; font-size: 0.88rem; }
+  .screen-property .tile-body small { letter-spacing: 0.02em; }
+}
+/* The property name gives way first, so the menu button keeps its place on every phone. */
+.topbar .brand, .topbar .icon-btn { flex: none; }
+.topbar .prop-chip { min-width: 0; flex: 0 1 auto; }
+/* Two boxes side by side line up even when one label needs two lines. */
+.field-row { align-items: flex-end; }
+.pick { padding-top: 6px; padding-bottom: 6px; }
+.btn, .more-btn { text-wrap: balance; }
+.sheet .tagline { font-size: min(1.1rem, 4.4vw); }
+.screen-property .tile-body strong { font-size: min(1.05rem, 4.4vw); }
+.screen-property .tile-body small { letter-spacing: 0.04em; }
+.land-sub { font-size: clamp(0.86rem, 4.3vw, min(1.08rem, 4.5vw)); }

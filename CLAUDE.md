@@ -264,3 +264,12 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Changing the newest one changes future ones. "Do this to all N of these costs" applies a change or a delete to the whole series. Deleting only the newest keeps the repeat going; "Never" stops it. A repair's cost never repeats. "Sold or no longer let?" stops them.
 - `catchUp()` runs after loading and restoring, and when the app is reopened on a new day with nothing open. It may save every list, so call it only after all lists are loaded.
 - The full-year tax estimate still counts only costs recorded so far, not repeats to come.
+
+## Layout check (22 Dec 2026, version 2026-12-22.9; owner sent a screenshot of a squashed note in PeMA and asked for every app to be checked; no redesign)
+- Every screen, form and empty state was looked at by eye at 402x688 (the owner's iPhone browser with its bars showing), 375x553, 320x568 and with larger text. Do this again after any visual change: automated size checks miss squashed or uneven things.
+- Forms: `pinEnds` adds `.scrolls` when a form is taller than the screen, which keeps its title and buttons in view. `focusAtTop` opens every popup at its top; if the first control is further down, the close button gets the focus.
+- Dates: `ukDate` joins day, month and year with non-breaking spaces (`NB`), so a date never splits over two lines. Use `plainDate` for text saved to a record or a file. Tests on dates in the page need `\s`.
+- `html.has-bar` is on while a bottom bar shows; on short phones it hides the tagline and the Tax + button so nothing is covered.
+- Lists show dots up to 7 pages, then "Page x of y".
+- "Add to your home screen" does not show in the demo. The move-in pack says "expired" for a check that has run out, never "valid until" a past date.
+- Known: on 320-wide phones and with larger text, Home, Rent and Tax scroll a little. Not tested on a real phone.
