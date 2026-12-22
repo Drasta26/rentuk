@@ -8,7 +8,7 @@ A simple, private property-management app for UK landlords. Your property data s
 - **Checks:** legal duties and good practice for the property's nation (England, Wales, Scotland or Northern Ireland), from official sources, with honest statuses: up to date, expiring soon, expired, action required, not applicable, unable to verify. A guide, not legal advice.
 - **Tenancy and deposit:** tenant, rent and deposit details; the deposit cap and protection deadline for each nation; end a tenancy and keep its history.
 - **Repairs:** log issues, priority, status, contractor, quote and cost; finished repairs add their cost automatically.
-- **Documents:** certificates, agreements and receipts (PDF or photo) stored on the device.
+- **Documents:** certificates, agreements and receipts (PDF or photo) stored on the device. RentUK reads them on the device and, once you confirm, adds the cost, rent payment, certificate date or deposit details for you.
 - **Money and tax:** costs, a tax-year estimate, and a CSV export for your accountant.
 - **Reports and reminders:** a printable property or portfolio report (tenant details left out unless chosen), a move-in pack, and calendar reminders (renewals, monthly rent due, deposit deadline).
 

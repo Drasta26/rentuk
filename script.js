@@ -714,48 +714,185 @@ document.addEventListener('DOMContentLoaded', function() {
       <button class="fab" data-action="add-doc" aria-label="Add a document">${ICON.plus}</button>
       ${list.length ? pager('docs', list, row) : `
         <div class="empty-card glass">${chip('doc', 'indigo')}<h2>Keep your paperwork here</h2>
-          <p>Gas and electrical certificates, the EPC, tenancy terms, deposit certificate, inventory and receipts. Stored only on this device.</p>
+          <p>Gas and electrical certificates, the EPC, tenancy terms, deposit certificate, inventory and receipts. RentUK reads them on this device and updates your costs, rent and checks for you.</p>
           <button class="btn" data-action="add-doc">Add a document</button></div>`}
       <p class="fine">Files stay in this browser only. Backup files list your documents but don’t contain them, so keep the originals too.</p>`;
   }
 
-  function docSheet(p) {
+  // Where each kind of document also goes, besides Documents.
+  const DOC_GOES = { invoice: 'cost', insurance: 'cost', rent: 'rent', gas: 'check', eicr: 'check', epc: 'check', deposit: 'deposit' };
+  const DOC_NOTES = {
+    amount: 'No clear total was found, so check the amount.',
+    statement: 'This looks like an agent’s statement. It is kept here; add the full rent and the agent’s fees yourself, as two entries.',
+    mortgage: 'Enter only the interest: repaying the loan itself isn’t a cost for tax.',
+    unsatisfactory: 'The report mentions “unsatisfactory”. Only update the check if the outcome is satisfactory or the repairs are done.'
+  };
+  // Add a document. RentUK reads it on this device, fills in the matching record and saves both when the landlord confirms.
+  // `hint` ('invoice' or 'rent') is set when opened from the cost or payment form; `former` is a tenant who has moved out.
+  function docSheet(p, hint, former) {
+    if (!p) return;
     if (!fileStore()) return showCustomAlert('This browser can’t store files. Try Safari, Chrome or Edge.', 'Files unavailable');
-    openSheet('Add a document', `
+    const reader = window.RentUKReader;
+    const start = p, choices = former ? [p] : properties.filter(x => !x.letEnded || x === p);
+    openSheet(hint === 'rent' ? 'Add proof of payment' : hint ? 'Add a receipt or invoice' : 'Add a document', `
       <label class="field" for="dc-file"><span>File (PDF or photo, up to 10 MB)</span><input id="dc-file" type="file" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif"></label>
-      ${field('dc-name', 'Name', 'text', '', 'maxlength="120" autocomplete="off" placeholder="Gas safety record 2026"')}
-      <label class="field" for="dc-type"><span>Type</span><select id="dc-type">${Object.entries(RentUKLib.DOC_TYPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
-      <div class="dc-check" hidden>${field('dc-date', 'Date of the check (updates your checklist)', 'date', '', `max="${todayIso()}"`)}</div>
-      <div class="sheet-actions"><button class="btn" id="dc-save">Add document</button></div>`, s => {
-      const type = s.querySelector('#dc-type'), file = s.querySelector('#dc-file'), name = s.querySelector('#dc-name');
-      const certs = ['gas', 'eicr', 'epc'];
-      const sync = () => { s.querySelector('.dc-check').hidden = !certs.includes(type.value); };
-      name.addEventListener('input', () => { name.dataset.auto = ''; });
-      type.onchange = sync; sync();
-      file.onchange = () => {
-        const f = file.files[0]; if (!f) return;
-        if (!name.value || name.dataset.auto === '1') { name.value = f.name.replace(/\.[a-z0-9]+$/i, '').slice(0, 120); name.dataset.auto = '1'; }
-        const guess = /gas|cp12/i.test(f.name) ? 'gas' : /eicr|electric/i.test(f.name) ? 'eicr' : /epc|energy/i.test(f.name) ? 'epc' : /tenan|agreement|contract/i.test(f.name) ? 'tenancy' : /deposit/i.test(f.name) ? 'deposit' : /inventory/i.test(f.name) ? 'inventory' : /invoice|receipt/i.test(f.name) ? 'invoice' : f.type.startsWith('image/') ? 'photo' : 'other';
-        type.value = guess; sync();
+      <p class="fine" id="dc-status" role="status">Receipts, invoices, rent payments and certificates are read on this device and update your records. Nothing is sent anywhere.</p>
+      <div class="stack" id="dc-form" hidden>
+        <div class="field-row">
+          <label class="field" for="dc-type"><span>Type</span><select id="dc-type">${Object.entries(RentUKLib.DOC_TYPES).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></label>
+          ${choices.length > 1 ? `<label class="field" for="dc-prop"><span>Property</span><select id="dc-prop">${choices.map(x => `<option value="${esc(x.id)}" ${x === p ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : ''}
+        </div>
+        ${field('dc-name', 'Name', 'text', '', 'maxlength="120" autocomplete="off" placeholder="Gas safety record 2026"')}
+        <label class="check-line" for="dc-add" id="dc-add-line"><input id="dc-add" type="checkbox" checked><span></span></label>
+        <div class="stack" id="dc-rec">
+          <div class="field-row">
+            <div class="field" id="dc-amount-box">${field('dc-amount', 'Amount (£)', 'number', '', 'inputmode="decimal" step="0.01" min="0" placeholder="0.00"')}</div>
+            <div class="field">${field('dc-date', 'Date', 'date', '', `max="${todayIso()}"`)}</div>
+          </div>
+          <div class="stack" data-for="cost">
+            ${field('dc-desc', 'What was it?', 'text', '', 'maxlength="120" placeholder="Boiler repair" autocomplete="off"')}
+            <div class="field-row">
+              <label class="field" for="dc-cat"><span>Category</span><select id="dc-cat">${Object.entries(CATEGORY).map(([k, [, label]]) => `<option value="${k}">${esc(label)}</option>`).join('')}</select></label>
+              <label class="field" for="dc-issue" id="dc-issue-box"><span>For a repair?</span><select id="dc-issue"></select></label>
+            </div>
+          </div>
+          <div class="field-row" data-for="deposit">
+            <div class="field">${field('dc-scheme', 'Scheme', 'text', '', 'maxlength="60" autocomplete="off" placeholder="e.g. DPS"')}</div>
+            <div class="field">${field('dc-ref', 'Scheme reference', 'text', '', 'maxlength="60" autocomplete="off"')}</div>
+          </div>
+          <label class="field" for="dc-epc" data-for="epc"><span>Energy rating</span><select id="dc-epc"><option value="">Not sure</option>${RentUKLib.EPC_BANDS.map(b => `<option>${b}</option>`).join('')}</select></label>
+        </div>
+        <p class="fine" id="dc-note" role="status" hidden></p>
+      </div>
+      <div class="sheet-actions"><button class="btn btn-ghost" id="dc-skip" hidden>Fill in myself</button><button class="btn" id="dc-save" disabled>Save</button></div>`, s => {
+      const $ = id => s.querySelector(id);
+      const type = $('#dc-type'), file = $('#dc-file'), name = $('#dc-name'), add = $('#dc-add'), save = $('#dc-save');
+      let turn = 0, notes = [], found = null;
+      const goes = () => {
+        const g = DOC_GOES[type.value] || '';
+        if (g === 'check' && !checksFor(p).items.some(i => i.key === type.value)) return '';
+        if (g === 'deposit' && !p.tenant) return '';
+        return g;
       };
-      s.querySelector('#dc-save').onclick = async () => {
+      const amountNow = () => Math.round(parseFloat($('#dc-amount').value) * 100) / 100;
+      const olderCheck = () => { const had = (p.compliance || {})[type.value], d = $('#dc-date').value; return goes() === 'check' && d && /^\d{4}-/.test(String(had)) && had > d ? had : ''; };
+      const already = () => reader && (goes() === 'cost' ? reader.alreadyRecorded(expenses, p.id, amountNow(), $('#dc-date').value)
+        : goes() === 'rent' ? reader.alreadyRecorded(payments, p.id, amountNow(), $('#dc-date').value) : null);
+      const LINE = { cost: 'Add to Costs', rent: 'Record as rent received', deposit: 'Update the deposit details' };
+      const show = () => {
+        const g = goes(), repairs = issues.filter(i => i.propertyId === p.id && !(i.status === 'done' && i.cost != null));
+        $('#dc-add-line').hidden = !g;
+        $('#dc-add-line span').textContent = g === 'check' ? `Update the check: ${checksFor(p).items.find(i => i.key === type.value).label}` : LINE[g] || '';
+        $('#dc-rec').hidden = !g || !add.checked;
+        $('#dc-amount-box').hidden = g === 'check';
+        $('label[for="dc-date"] span').textContent = { cost: 'Date', rent: 'Date received', check: 'Date of the check', deposit: 'Protected on' }[g] || 'Date';
+        s.querySelectorAll('[data-for]').forEach(x => { x.hidden = x.dataset.for !== g && x.dataset.for !== type.value; });
+        const pick = $('#dc-issue'), was = pick.value;
+        pick.innerHTML = '<option value="">No</option>' + repairs.map(i => `<option value="${esc(i.id)}">${esc(i.title)}</option>`).join('');
+        pick.value = repairs.some(i => String(i.id) === was) ? was : '';
+        $('#dc-issue-box').hidden = !repairs.length;
+        const dup = already(), older = olderCheck();
+        const lines = [...(g || notes.includes('statement') ? notes.map(n => DOC_NOTES[n]) : []),
+          dup ? `${money2(dup.amount)} on ${ukDate(dup.date)} is already in your ${g === 'rent' ? 'rent payments' : 'costs'}. Tick the box only if this is a different one.` : '',
+          older ? `You already have a newer check, ${ukDate(older)}. It stays unless you tick the box.` : '',
+          pick.value ? 'Saving also marks that repair as done, with this cost.' : '',
+          type.value === 'deposit' && !p.tenant ? 'Add the tenant first to keep the deposit details with the tenancy.' : ''].filter(Boolean);
+        $('#dc-note').textContent = lines.join(' '); $('#dc-note').hidden = !lines.length;
+        save.textContent = g && add.checked ? 'Save and update' : 'Save document';
+      };
+      const ready = (text, message) => {
+        const f = file.files[0]; if (!f) return;
+        const ctx = { today: todayIso(), rent: p.tenant && p.tenant.rentAmount, tenant: p.tenant && p.tenant.name, properties: choices.map(x => ({ id: x.id, address: x.address })) };
+        let r = reader && text ? reader.understand(text, ctx) : null;
+        if (r && r.propertyId != null && $('#dc-prop') && String(r.propertyId) !== String(p.id)) {
+          p = choices.find(x => String(x.id) === String(r.propertyId)); $('#dc-prop').value = String(p.id);
+          r = reader.understand(text, { ...ctx, rent: p.tenant && p.tenant.rentAmount, tenant: p.tenant && p.tenant.name });
+        }
+        found = r;
+        const read = r && r.type;
+        // Opened from the cost or payment form: that choice stands unless the paper is clearly a certificate or a deposit.
+        const kind = hint && !(read && ['check', 'deposit'].includes(DOC_GOES[read])) && !(r && r.keepOnly) ? hint : read || (reader ? reader.guessFromName(f.name, f.type.startsWith('image/')) : 'other');
+        type.value = kind;
+        notes = r ? r.notes : [];
+        $('#dc-amount').value = r && r.amount ? r.amount.toFixed(2) : '';
+        $('#dc-date').value = r ? r.date : '';
+        $('#dc-desc').value = r ? r.supplier : '';
+        $('#dc-cat').value = r && r.category || (kind === 'insurance' ? 'insurance' : 'other');
+        $('#dc-scheme').value = r ? r.scheme : ''; $('#dc-ref').value = r ? r.ref : ''; $('#dc-epc').value = r ? r.rating : '';
+        const g = goes(), label = RentUKLib.DOC_TYPES[kind];
+        name.value = (read && g && r.date ? `${r.supplier || label} ${ukDate(r.date)}` : f.name.replace(/\.[a-z0-9]+$/i, '')).slice(0, 120);
+        add.checked = !(r && r.keepOnly) && !already() && !olderCheck() && !(kind === 'insurance' && !(r && r.amount));
+        $('#dc-form').hidden = false; $('#dc-skip').hidden = true; save.disabled = false;
+        const missing = g ? [g !== 'check' && !$('#dc-amount').value && 'amount', !$('#dc-date').value && 'date'].filter(Boolean) : [];
+        $('#dc-status').textContent = message || (!read ? 'RentUK couldn’t tell what this is. Choose the type and it will show what to fill in.'
+          : !g || r.keepOnly ? 'Check the details, then save.'
+          : missing.length ? `Filled in what it could. Please add the ${missing.join(' and ')}.` : 'Filled in for you. Check it’s right, then save.');
+        show();
+      };
+      file.onchange = async () => {
+        const f = file.files[0], mine = ++turn;
+        const ok = RentUKLib.docFileOk(f);
+        const old = $('.sheet-error'); if (old) old.remove();
+        $('#dc-form').hidden = true; save.disabled = true; $('#dc-skip').hidden = true;
+        if (!f) return;
+        if (!ok.ok) return sheetError(s, ok.error);
+        $('#dc-status').textContent = 'Reading it on this device… The first time can take up to a minute.';
+        $('#dc-skip').hidden = false;
+        let text = '';
+        try { text = await reader.readFile(f); } catch (e) { /* no reader, offline first use, or a damaged file: fill it in by hand */ }
+        if (mine !== turn || !s.isConnected) return;
+        ready(text, text.trim() ? '' : 'RentUK couldn’t read this one. Fill in the details and it will still update your records.');
+      };
+      $('#dc-skip').onclick = () => { turn++; ready('', 'Fill in the details, then save.'); type.focus(); };
+      type.onchange = () => { add.checked = !already() && !olderCheck(); if (type.value === 'insurance') $('#dc-cat').value = 'insurance'; show(); };
+      add.onchange = show; $('#dc-issue').onchange = show;
+      ['#dc-amount', '#dc-date'].forEach(id => { $(id).oninput = show; });
+      if ($('#dc-prop')) $('#dc-prop').onchange = () => { p = choices.find(x => String(x.id) === $('#dc-prop').value) || start; show(); };
+      save.onclick = async () => {
         const f = file.files[0];
         const ok = RentUKLib.docFileOk(f);
         if (!ok.ok) return sheetError(s, ok.error);
-        const checkDate = certs.includes(type.value) ? s.querySelector('#dc-date').value : '';
-        if (checkDate && checkDate > todayIso()) return sheetError(s, 'The check date can’t be in the future.');
-        const doc = RentUKLib.cleanDoc({ id: 'doc_' + Date.now(), propertyId: p.id, name: name.value.trim() || f.name, type: type.value, mime: f.type, size: f.size, added: todayIso() });
-        s.querySelector('#dc-save').disabled = true;
-        try { await fileStore().put(doc.id, f); }
-        catch (e) { s.querySelector('#dc-save').disabled = false; return sheetError(s, 'Couldn’t save the file: this browser’s storage may be full or blocked.'); }
-        documents.push(doc);
-        if (checkDate && checksFor(p).items.some(i => i.key === type.value)) {
-          p.compliance = { ...(p.compliance || {}), [type.value]: checkDate };
+        const g = add.checked ? goes() : '', amount = amountNow(), date = $('#dc-date').value, description = $('#dc-desc').value.trim();
+        const t = p.tenant;
+        if (g) {
+          if (!date || (g !== 'check' && !(amount > 0))) return sheetError(s, `Add the ${g === 'check' ? 'date' : 'amount and the date'}, or untick the box to keep only the file.`);
+          if (date > todayIso()) return sheetError(s, 'The date can’t be in the future.');
+          if (g === 'cost' && !description) return sheetError(s, 'Say what the cost was for.');
+          if (g === 'deposit' && t.depositReceived && date < t.depositReceived) return sheetError(s, `The protected date can’t be before the deposit was received (${ukDate(t.depositReceived)}).`);
         }
-        saveData(); closeSheet(); screen = 'property'; propView = 'docs'; render();
+        const doc = RentUKLib.cleanDoc({ id: 'doc_' + Date.now(), propertyId: p.id, name: name.value.trim() || f.name, type: type.value, mime: f.type, size: f.size, added: todayIso() });
+        save.disabled = true;
+        try { await fileStore().put(doc.id, f); }
+        catch (e) { save.disabled = false; return sheetError(s, 'Couldn’t save the file: this browser’s storage may be full or blocked.'); }
+        documents.push(doc);
+        const issue = g === 'cost' && issues.find(i => String(i.id) === $('#dc-issue').value);
+        if (issue) {
+          // The repair owns its cost record, so the two never count twice.
+          Object.assign(issue, { status: 'done', cost: amount, doneOn: date, contractor: issue.contractor || description });
+          syncRepairCost(p, issue);
+          expenses.find(e => e.issueId === issue.id).docId = doc.id;
+        } else if (g === 'cost') expenses.push({ id: Date.now(), date, description, amount, category: $('#dc-cat').value, propertyId: p.id, docId: doc.id });
+        else if (g === 'rent') payments.push({ id: 'pay_' + Date.now(), propertyId: p.id, date, amount, note: '', docId: doc.id, ...(former ? { tenancyId: former.tenant.id } : {}) });
+        else if (g === 'check') {
+          p.compliance = { ...(p.compliance || {}), [type.value]: date, ...(type.value === 'epc' && $('#dc-epc').value ? { epcRating: $('#dc-epc').value } : {}) };
+        } else if (g === 'deposit') {
+          Object.assign(t, { depositAmount: String(amount), depositProtected: date, depositScheme: $('#dc-scheme').value.trim() || t.depositScheme, depositRef: $('#dc-ref').value.trim() || t.depositRef });
+          if (!RentUKLib.depositCheck(RentUKLib.nationOf(p), t, todayIso()).late) p.compliance = { ...(p.compliance || {}), deposit: true };
+        }
+        if (p !== start) { currentPropertyId = p.id; writeAll(store, { currentPropertyId: String(p.id) }); }
+        saveData(); closeSheet();
+        // Finish where the record landed, so the landlord sees it.
+        if (g === 'cost' || g === 'rent') { screen = 'money'; moneyView = g === 'cost' ? 'expenses' : 'rent'; }
+        else if (g === 'check' || g === 'deposit') screen = 'checks';
+        else { screen = 'property'; propView = 'docs'; }
+        render(true);
       };
     });
   }
+  // The stored paper behind a cost or payment, if it was filled in from one.
+  const docFor = rec => rec && rec.docId && documents.find(d => d.id === rec.docId);
+  const docLink = rec => docFor(rec) ? `<button class="link-btn" id="rec-doc">${ICON.doc}See the document</button>` : '';
+  const wireDocLink = (s, p, rec) => { const b = s.querySelector('#rec-doc'); if (b) b.onclick = () => docOpenSheet(p, docFor(rec)); };
 
   // Save a copy of a stored document. Phones (iPhone especially) ignore download links, so they get the share sheet
   // ("Save to Files"); computers get a normal download.
@@ -814,7 +951,7 @@ document.addEventListener('DOMContentLoaded', function() {
       s.querySelector('#do-open').onclick = () => withFile(url => { closeSheet(); showDocViewer(d, url); });
       s.querySelector('#do-save').onclick = () => withFile(async url => { await saveDocCopy(d, url); setTimeout(() => URL.revokeObjectURL(url), 60000); });
       s.querySelector('#do-del').onclick = () => {
-        openSheet('Delete this document?', `<p class="story">${esc(d.name)} will be removed from this device. This can’t be undone.</p>
+        openSheet('Delete this document?', `<p class="story">${esc(d.name)} will be removed from this device. This can’t be undone. Any cost, payment or check it filled in stays.</p>
           <div class="sheet-actions"><button class="btn btn-quiet" id="dd-no">Cancel</button><button class="btn btn-danger" id="dd-yes">Delete</button></div>`, s2 => {
           s2.querySelector('#dd-no').onclick = () => docOpenSheet(p, d);
           s2.querySelector('#dd-yes').onclick = async () => {
@@ -860,11 +997,14 @@ document.addEventListener('DOMContentLoaded', function() {
         ${field('pay-date', 'Date received', 'date', existing ? existing.date : todayIso(), `max="${todayIso()}"`)}
       </div>
       ${field('pay-note', 'Note (optional)', 'text', existing ? existing.note : '', 'maxlength="80" placeholder="Bank transfer" autocomplete="off"')}
+      ${existing ? docLink(existing) : `<button class="link-btn" id="pay-doc">${ICON.doc}Fill in from a photo or PDF</button>`}
       <p class="fine">Record money that has actually arrived. Partial payments are fine.</p>
       <div class="sheet-actions">
         ${existing ? '<button class="btn btn-quiet" id="pay-del">Delete</button>' : ''}
         <button class="btn" id="pay-save">${existing ? 'Save changes' : 'Record payment'}</button>
       </div>`, s => {
+      if (!existing) s.querySelector('#pay-doc').onclick = () => docSheet(p, 'rent', former);
+      wireDocLink(s, p, existing);
       if (existing) s.querySelector('#pay-del').onclick = () => { payments = payments.filter(x => x !== existing); saveData(); closeSheet(); render(); };
       s.querySelector('#pay-save').onclick = () => {
         const amount = Math.round(parseFloat(s.querySelector('#pay-amount').value) * 100) / 100;
@@ -1005,6 +1145,7 @@ document.addEventListener('DOMContentLoaded', function() {
       <div class="chips" role="group" aria-label="Category">
         ${Object.entries(CATEGORY).map(([k, [ic, label]]) => `<button class="chip ${k === cat ? 'on' : ''}" data-cat="${k}" aria-pressed="${k === cat}">${ICON[ic]}${label}</button>`).join('')}
       </div>
+      ${existing ? docLink(existing) : `<button class="link-btn" id="x-doc">${ICON.doc}Fill in from a receipt or invoice</button>`}
       <div class="sheet-actions">
         ${existing ? '<button class="btn btn-quiet" id="x-del">Delete</button>' : ''}
         <button class="btn" id="x-save">${existing ? 'Save changes' : 'Add cost'}</button>
@@ -1013,6 +1154,8 @@ document.addEventListener('DOMContentLoaded', function() {
         cat = c.dataset.cat;
         s.querySelectorAll('.chip').forEach(o => { o.classList.toggle('on', o === c); o.setAttribute('aria-pressed', o === c); });
       });
+      if (!existing) s.querySelector('#x-doc').onclick = () => docSheet(p, 'invoice');
+      wireDocLink(s, p, existing);
       if (existing) s.querySelector('#x-del').onclick = () => {
         expenses = expenses.filter(x => x !== existing); saveData(); closeSheet(); render();
       };
@@ -1693,13 +1836,13 @@ document.addEventListener('DOMContentLoaded', function() {
   // Plain-English privacy notice (updated 22 Dec 2026). Keep in step with PRIVACY.md.
   function privacySheet() {
     openSheet('Privacy notice', `
-      <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device. We never receive any of it, and there’s no account, so there is no copy anywhere else: if you delete the app, clear your browser data or lose the device, the data is gone unless you saved a backup. Backups, reports and exports are made only when you choose. On a computer with Chrome or Edge you can turn on automatic backup: it writes the same backup file after each change, only to a file you pick, on your device (if that file is in a cloud-drive folder, your cloud service copies it as usual; RentUK sends nothing). You can protect a backup file with a password that never leaves your device. Backups list your documents but not the files themselves: use “Save all documents” for those. Reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
+      <p class="story"><strong>Your property data stays on your device.</strong> Properties, tenants, rent payments, deposit details, repairs, checks, dates and costs are saved only in this browser. Documents you add are stored in this browser’s file storage on the same device, and are read there too, to fill in your records: they are never sent anywhere to be read. We never receive any of it, and there’s no account, so there is no copy anywhere else: if you delete the app, clear your browser data or lose the device, the data is gone unless you saved a backup. Backups, reports and exports are made only when you choose. On a computer with Chrome or Edge you can turn on automatic backup: it writes the same backup file after each change, only to a file you pick, on your device (if that file is in a cloud-drive folder, your cloud service copies it as usual; RentUK sends nothing). You can protect a backup file with a password that never leaves your device. Backups list your documents but not the files themselves: use “Save all documents” for those. Reports leave out tenant details unless you tick the box. “Delete all my data” removes everything from this device, including documents.</p>
       <p class="story"><strong>No tracking.</strong> No accounts, cookies, adverts or trackers, and no analytics code in the app. The browser’s own storage is used only to make the app work. The app’s pages are delivered by GitHub and Cloudflare. Like any website host, they handle your internet (IP) address to send you the pages. Cloudflare counts visits on its own servers. We use the totals only and never try to find out who visited. Nothing you enter in the app is sent.</p>
       <p class="story"><strong>If you use the chat.</strong> Your question, the earlier questions and answers in that chat, and which UK nation the open property is in (for example “Scotland”) go through our small relay on Cloudflare to Anthropic, the maker of Claude, to get an answer. The relay does not log or store them. Cloudflare handles your internet (IP) address to deliver the message and limit misuse; we do not keep it. Anthropic handles your question under its own privacy policy and may keep it for a limited time. Please don’t type names, addresses or other personal details into the chat.</p>
       <p class="story"><strong>If you support RentUK.</strong> Payments go through Ko-fi, which handles your card details; we never see them. Ko-fi shares the name and email you give it with us, and we use them only to say thank you and to reply.</p>
       <p class="story"><strong>If you email us.</strong> Your message goes to drasta@bimuti.com and is forwarded by Cloudflare Email Routing, so no personal inbox is shown. We use your email address and message only to reply, and delete them if you ask.</p>
       <p class="story"><strong>Questions or requests.</strong> Use “Email us” under Menu → Feedback.</p>
-      <p class="fine">Last updated 22 December 2026.</p>`);
+      <p class="fine">Last updated 21 December 2026.</p>`);
   }
 
   function taxInfoSheet() {
