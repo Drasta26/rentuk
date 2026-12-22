@@ -3,6 +3,9 @@
 (function () {
   'use strict';
 
+  // The version this page was loaded with, from this file's own ?v= tag in index.html.
+  const PAGE_VERSION = new URL(document.currentScript.src).searchParams.get('v') || '';
+
   // Android only: lets the CSS lift the bottom menu clear of Android's own navigation bar.
   if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('android');
 
@@ -41,7 +44,7 @@
     bar.appendChild(close);
     document.body.appendChild(bar);
   }
-  window.RentUKPwa = { showBar };
+  window.RentUKPwa = { showBar, version: PAGE_VERSION };
 
   // Install help: Home's "Add" card and the setup wizard's iPhone note use these.
   const isInstalled = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -109,18 +112,63 @@
   // so this is skipped when index.html is opened straight from a folder.
   if (!('serviceWorker' in navigator) || !/^https?:$/.test(location.protocol)) return;
 
-  // Updates install by themselves. When a new version takes over, reload once,
-  // unless a form is open (then the new version loads next time the app opens).
-  const hadController = !!navigator.serviceWorker.controller;
-  let reloaded = false;
+  // Updates download by themselves. If the page on screen is older than the new version, an "Update" bar appears.
+  // Left alone or dismissed, the new version loads the next time the app is opened or returned to, so nobody is stuck
+  // on an old copy. Never while a form, the setup wizard or the chat is open: a reload would lose what was typed.
+  let updateReady = false, dismissed = false;
+  const inUse = () => !!document.querySelector('[aria-modal="true"], dialog[open]');
+  const update = () => location.reload();
   function offerUpdate(worker) { worker.postMessage({ type: 'SKIP_WAITING' }); }
 
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!hadController || reloaded) return;
-    if (document.querySelector('.sheet, .sheet-backdrop, dialog[open]')) return;
-    reloaded = true;
-    location.reload();
-  });
+  // Is the version that has taken over different from the one this page was loaded with?
+  function askVersion() {
+    return new Promise(resolve => {
+      const worker = navigator.serviceWorker.controller;
+      if (!worker) return resolve('');
+      const channel = new MessageChannel();
+      channel.port1.onmessage = e => resolve(String(e.data));
+      worker.postMessage({ type: 'VERSION' }, [channel.port2]);
+      setTimeout(() => resolve(''), 2000);
+    });
+  }
+  async function compareVersions() {
+    const latest = await askVersion();
+    updateReady = !!latest && !!PAGE_VERSION && latest !== PAGE_VERSION;
+    showUpdateBar();
+  }
+  // One prompt at a time: the bar waits until any form or other message has been closed.
+  function showUpdateBar() {
+    if (!updateReady || dismissed || inUse() || document.querySelector('.pwa-bar')) return;
+    showBar('pwa-update', 'A new version is ready.', 'Update', update);
+    document.querySelector('#pwa-update .pwa-close').addEventListener('click', () => { dismissed = true; });
+  }
+  new MutationObserver(showUpdateBar).observe(document.body, { childList: true });
+  navigator.serviceWorker.addEventListener('controllerchange', compareVersions);
+
+  // Menu → Why RentUK? → "Check for updates". Answers 'ready', 'latest' or 'failed' (offline).
+  window.RentUKPwa.update = update;
+  window.RentUKPwa.checkForUpdate = async () => {
+    if (navigator.onLine === false) return 'failed';
+    try {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (!reg) return 'failed';
+      await reg.update();
+      const worker = reg.installing || reg.waiting;
+      if (worker) {
+        await new Promise((resolve, reject) => {
+          const check = () => {
+            if (worker.state === 'activated') resolve();
+            else if (worker.state === 'redundant') reject(new Error('install failed'));
+          };
+          worker.addEventListener('statechange', check);
+          check();
+          setTimeout(() => reject(new Error('too slow')), 30000);
+        });
+      }
+      await compareVersions();
+      return updateReady ? 'ready' : 'latest';
+    } catch (e) { return 'failed'; }
+  };
 
   window.addEventListener('load', () => {
     navigator.serviceWorker.register('sw.js').then(reg => {
@@ -134,7 +182,9 @@
         });
       });
       document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') reg.update().catch(() => {});
+        if (document.visibilityState !== 'visible') return;
+        if (updateReady && !inUse()) update();
+        else reg.update().catch(() => {});
       });
     }).catch(() => { /* offline cache unavailable; the app still works online */ });
   });

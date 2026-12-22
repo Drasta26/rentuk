@@ -42,7 +42,7 @@ To try installing locally, serve the folder and open `http://localhost:8000`:
 python3 -m http.server 8000
 ```
 
-**Releasing an update:** change `VERSION` in `sw.js`. Installed apps then show "New version available. Tap to update".
+**Releasing an update:** change `VERSION` in `sw.js`. Installed apps then show "A new version is ready" with an Update button; left alone, it loads the next time the app is opened.
 
 ## Tests
 Requires Node.js 20 or later. No packages to install.

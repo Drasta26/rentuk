@@ -1,7 +1,7 @@
 // RentUK service worker: keeps a copy of the app's own files so it opens offline.
 // It never sees user data (that stays in localStorage) and never contacts other servers.
 // Bump VERSION on every release so installed apps pick up the new files.
-const VERSION = '2026-12-21.9';
+const VERSION = '2026-12-22.1';
 const CACHE = 'rentuk-' + VERSION;
 const APP_FILES = [
   './',
@@ -38,6 +38,8 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('message', event => {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+  // The page asks which version has taken over, to know whether to offer "Update".
+  if (event.data && event.data.type === 'VERSION' && event.ports[0]) event.ports[0].postMessage(VERSION);
 });
 
 // Online: always fetch the latest file (and refresh the offline copy). Offline or very slow: use the saved copy.

@@ -206,3 +206,10 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - "Restore a backup" is on the first screen. The demo no longer offers restore, and "restored" shows only when the data was saved.
 - New tests: `tests/tenancy-end.test.js`, and smoke steps that walk every list with Next at five screen sizes for all four nations.
 - Known and not changed: the backup reminder bar can cover Next and + until dismissed.
+
+## Update button (22 Dec 2026, version 2026-12-22.1; owner: "the update button isn't appearing. That should appear")
+- Since 19 Nov 2026 updates had loaded silently, with no button. That reload could also interrupt the setup wizard or the chat, and a phone app kept open in the background could stay on the old version after one missed reload.
+- Now: the new version downloads by itself, then "A new version is ready" with an Update button. It waits while any form, the wizard or the chat is open, or another bar is showing. Ignored or dismissed, it loads next time the app is returned to. If the page already loaded the new files (a fresh start while online), no bar is needed.
+- `pwa.js` compares its own `?v=` tag with the service worker's `VERSION` (message `VERSION`). Phones on 2026-12-21.9 or older update the old silent way once more; the button shows from the release after this one.
+- Menu → Why RentUK? shows the version and "Check for updates".
+- Test: smoke step "a new release shows the Update button". Not tested on a real iPhone.

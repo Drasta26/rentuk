@@ -1665,6 +1665,7 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   function aboutSheet() {
+    const pwa = window.RentUKPwa || {};
     openSheet('Why RentUK?', `
       <p class="story">Most landlords in the UK own one or two homes. The rules keep changing, the paperwork piles up, and the apps that help usually want your data and a monthly fee.</p>
       <p class="story">RentUK does the opposite. It keeps your checks, dates and money in one calm place, on your phone, and nowhere else.</p>
@@ -1674,8 +1675,18 @@ document.addEventListener('DOMContentLoaded', function() {
         <li><strong>Fair by design.</strong> Free for everyone. If it helps you, you can support it on Ko-fi.</li>
       </ul>
       <p class="tagline">Your app. Your data. Your choice.</p>
-      <button class="link-btn" id="a-priv">Read our privacy notice</button>`, s => {
+      <button class="link-btn" id="a-priv">Read our privacy notice</button>
+      ${pwa.version ? `<p class="fine" id="a-ver" role="status">Version ${esc(pwa.version)}</p>` : ''}
+      ${pwa.checkForUpdate ? '<button class="link-btn" id="a-update">Check for updates</button>' : ''}`, s => {
       s.querySelector('#a-priv').onclick = privacySheet;
+      const btn = s.querySelector('#a-update'), note = s.querySelector('#a-ver');
+      if (btn) btn.onclick = async () => {
+        btn.disabled = true; btn.textContent = 'Checking…';
+        const found = await pwa.checkForUpdate();
+        btn.disabled = false; btn.textContent = found === 'ready' ? 'Update now' : 'Check for updates';
+        note.textContent = { ready: 'A new version is ready.', latest: `Version ${pwa.version}. You have the latest version.`, failed: 'Could not check. Try again when you are online.' }[found];
+        if (found === 'ready') btn.onclick = pwa.update;
+      };
     });
   }
 
@@ -1941,7 +1952,7 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   function maybeRemindBackup() {
-    if (isDemo || !window.RentUKPwa || document.getElementById('backup-nudge') || document.getElementById('pwa-install')) return;
+    if (isDemo || !window.RentUKPwa || document.getElementById('backup-nudge') || document.getElementById('pwa-install') || document.getElementById('pwa-update')) return;
     if (!window.RentUKLib.backupDue(Date.now(), worthBackingUp(), metaGet(BACKUP_AT), metaGet(BACKUP_SNOOZE), auto.state === 'on' && auto.ok)) return;
     const ever = metaGet(BACKUP_AT) > 0;
     window.RentUKPwa.showBar('backup-nudge',

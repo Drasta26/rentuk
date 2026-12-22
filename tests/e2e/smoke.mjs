@@ -11,10 +11,13 @@ import { chromium } from 'playwright';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.json': 'application/json' };
+let release = ''; // set by the update test: serve the same app under a newer version number
 const server = createServer(async (req, res) => {
   const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname)).replace(/^(\.\.[/\\])+/, '');
   try {
-    const body = await readFile(join(ROOT, path === '/' || path === '\\' ? 'index.html' : path));
+    const file = path === '/' || path === '\\' ? 'index.html' : path;
+    let body = await readFile(join(ROOT, file));
+    if (release && /(sw\.js|index\.html)$/.test(file)) body = String(body).replace(/\d{4}-\d\d-\d\d\.\d+/g, release);
     res.writeHead(200, { 'content-type': TYPES[extname(path)] || 'text/html' }).end(body);
   } catch (e) { res.writeHead(404).end('not found'); }
 });
@@ -434,6 +437,61 @@ await step('a new phone can restore a backup from the first screen, and the demo
   assert.equal(await d.page.locator('#g-import').count(), 0);
   assert.match(await d.page.locator('.sheet').innerText(), /Leave the demo to restore/);
   await d.ctx.close();
+});
+
+await step('a new release shows the Update button, never over a form or the chat, and loads by itself next time', async () => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'en-GB' });
+  const page = await ctx.newPage();
+  const problems = [];
+  page.on('pageerror', e => problems.push(String(e)));
+  const version = () => page.evaluate(() => window.RentUKPwa.version);
+  const comeBack = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  const bar = page.locator('#pwa-update');
+  await page.addInitScript(p => { if (!localStorage.properties) { localStorage.properties = JSON.stringify([p]); localStorage.rentukLastBackup = String(Date.now()); } }, leaving);
+  await page.goto(base);
+  await page.waitForFunction(() => navigator.serviceWorker.controller);
+  await page.waitForTimeout(300);
+  assert.equal(await bar.count(), 0, 'no bar on first install');
+
+  // Released while the chat is open: no bar over it and no reload; it shows once the chat is closed.
+  await tab(page, 'Ask');
+  await page.fill('#c-q', 'half a question');
+  release = '2099-01-01.1';
+  await comeBack();
+  await page.waitForFunction(async () => (await caches.keys()).join() === 'rentuk-2099-01-01.1');
+  await page.waitForTimeout(500);
+  assert.equal(await page.inputValue('#c-q'), 'half a question');
+  assert.equal(await bar.count(), 0);
+  await page.click('#c-back');
+  await bar.waitFor();
+  await Promise.all([page.waitForEvent('load'), bar.getByText('Update', { exact: true }).click()]);
+  assert.equal(await version(), release);
+  await page.waitForTimeout(300);
+  assert.equal(await bar.count(), 0);
+
+  // Dismissed: loads by itself on the next return.
+  release = '2099-01-01.2';
+  await comeBack();
+  await bar.waitFor();
+  await bar.locator('.pwa-close').click();
+  await Promise.all([page.waitForEvent('load'), comeBack()]);
+  assert.equal(await version(), release);
+
+  // Menu: check by hand.
+  const about = async () => { await page.click('.menu-btn'); await page.click('[data-go="about"]'); await page.click('#a-update'); };
+  await about();
+  await page.getByText('You have the latest version.').waitFor();
+  release = '2099-01-01.3';
+  await page.click('#a-update');
+  await page.getByText('Update now').waitFor();
+  await Promise.all([page.waitForEvent('load'), page.click('#a-update')]);
+  assert.equal(await version(), release);
+  await ctx.setOffline(true);
+  await about();
+  await page.getByText('Could not check.').waitFor();
+  await ctx.close();
+  release = '';
+  assert.deepEqual(problems, []);
 });
 
 await step('chat sends only the question and the nation', async () => {
