@@ -310,35 +310,43 @@ document.addEventListener('DOMContentLoaded', function() {
     if (!t || !(parseFloat(t.rentAmount) > 0)) return { tone: 'none', title: 'Not tracked', text: 'Add the rent to start' };
     const L = ledgerFor(p);
     if (!L.tracked) return { tone: 'none', title: 'Not tracked', text: 'Set when to track rent from' };
-    if (L.arrears) return { tone: 'bad', title: `${money2(L.arrears)} overdue`, amount: money2(L.arrears), text: `Unpaid since ${ukDate(L.oldestUnpaid)}`, L };
+    if (L.overdue) return { tone: 'bad', label: 'Rent overdue', title: `${money2(L.overdue)} overdue`, amount: money2(L.overdue), text: `Unpaid since ${ukDate(L.oldestUnpaid)}${L.dueToday ? `, and ${money2(L.dueToday)} more is due today` : ''}`, L };
+    if (L.dueToday) return { tone: 'warn', label: 'Rent due today', title: `${money2(L.dueToday)} due today`, amount: money2(L.dueToday), text: 'Record it when it arrives', L };
     if (L.credit) return { tone: 'ok', title: 'Paid up', text: `${money2(L.credit)} in credit`, L };
     return { tone: 'ok', title: 'Paid up', text: L.nextDue ? `Next ${money(L.nextAmount)} due ${ukDate(L.nextDue)}` : 'Nothing due', L };
   }
 
   // Everything that needs the landlord for one property, most urgent first (lower rank = sooner).
-  function attentionFor(p, showName) {
+  // `shared`: include the dates that belong to every property (asked for once, so they are not listed again for each one).
+  function attentionFor(p, showName, shared = true) {
     const out = [], today = todayIso(), many = !!showName;
     const where = txt => many ? `${p.name} · ${txt}` : txt;
-    const add = (rank, tone, title, text, nav) => out.push({ rank, tone, title, text: where(text), propId: p.id, ...nav });
+    const add = (rank, tone, title, text, nav, on) => out.push({ rank, tone, title, text: where(text), propId: p.id, on: on || '', ...nav });
     pastArrearsFor(p).forEach(({ tenant, ledger }) =>
       add(1, 'bad', `Former tenant owes ${money2(ledger.arrears)}`, tenant.name || `left ${ukDate(tenant.endedOn)}`, { act: 'past-rent' }));
     if (p.letEnded) return out; // no longer let: only unpaid rent still matters
     const rs = rentState(p);
     if (rs.tone === 'bad') add(0, 'bad', `Rent overdue · ${rs.amount}`, `unpaid since ${ukDate(rs.L.oldestUnpaid)}`, { act: 'rent' });
+    else if (rs.L && rs.L.dueToday) add(3, 'warn', `Rent due today · ${rs.amount}`, 'record it when it arrives', { act: 'rent' }, today);
     RentUKLib.sortIssues(issues.filter(i => i.propertyId === p.id && i.status !== 'done' && i.priority === 'urgent'))
       .forEach(i => add(1, 'bad', `Urgent repair: ${i.title}`, RentUKLib.ISSUE_STATUS[i.status], { act: 'repairs' }));
     const r = checksFor(p, today);
-    r.items.filter(i => i.status === 'expired').forEach(i => add(2, 'bad', `${i.label} expired`, `on ${ukDate(i.expires)}`, { tab: 'checks', key: i.key }));
+    r.items.filter(i => i.status === 'expired').forEach(i => add(2, 'bad', `${i.label} expired`, `on ${ukDate(i.expires)}`, { tab: 'checks', key: i.key }, i.expires));
     r.items.filter(i => i.status === 'action').forEach(i => add(2, 'bad', `${i.label}: action required`, i.note, { tab: 'checks', key: i.key }));
     const unsure = r.items.filter(i => i.status === 'unverified');
     if (unsure.length) add(5, 'warn', `${unsure.length} ${unsure.length === 1 ? 'check' : 'checks'} to confirm`, unsure.map(i => i.label).slice(0, 2).join(', ') + (unsure.length > 2 ? '…' : ''), { tab: 'checks' });
-    r.items.filter(i => i.status === 'soon').forEach(i => add(3, 'warn', `${i.label} due`, `by ${ukDate(i.expires)}`, { tab: 'checks', key: i.key }));
+    r.items.filter(i => i.status === 'soon').forEach(i => add(3, 'warn', `${i.label} due`, `by ${ukDate(i.expires)}`, { tab: 'checks', key: i.key }, i.expires));
     allDates(p).filter(d => !d.completed && d.dueDate && d.kind !== 'auto' && daysFrom(d.dueDate) <= 14)
-      .forEach(d => add(3, daysFrom(d.dueDate) < 0 ? 'bad' : 'warn', d.name, whenText(d.dueDate), { tab: 'checks' }));
+      .forEach(d => {
+        const all = d.propertyId == null || d.propertyId === '';
+        if (all && !shared) return;
+        add(3, daysFrom(d.dueDate) < 0 ? 'bad' : 'warn', d.name, whenText(d.dueDate), { tab: 'checks' }, d.dueDate);
+        if (all && many) out[out.length - 1].text = `All properties · ${whenText(d.dueDate)}`;
+      });
     const dep = RentUKLib.depositCheck(RentUKLib.nationOf(p), p.tenant, today);
     if (p.tenant && dep.overCap) add(2, 'bad', 'Deposit over the legal cap', `${money2(dep.amount)} is more than ${dep.capText}`, { act: 'tenant-dep' });
     if (p.tenant && dep.protectedOn && dep.late) add(2, 'bad', 'Deposit protected after the deadline', 'get advice on what this means', { act: 'tenant-dep' });
-    if (p.tenant && dep.due) add(dep.late ? 1 : 3, dep.late ? 'bad' : 'warn', dep.late ? 'Deposit protection overdue' : 'Protect the deposit', `${dep.late ? 'deadline was' : 'by'} ${ukDate(dep.deadline)}`, { act: 'tenant-dep' });
+    if (p.tenant && dep.due) add(dep.late ? 1 : 3, dep.late ? 'bad' : 'warn', dep.late ? 'Deposit protection overdue' : 'Protect the deposit', `${dep.late ? 'deadline was' : 'by'} ${ukDate(dep.deadline)}`, { act: 'tenant-dep' }, dep.deadline);
     if (p.tenant && p.tenant.leaseEnd && daysFrom(p.tenant.leaseEnd) >= 0 && daysFrom(p.tenant.leaseEnd) <= 60)
       add(4, 'warn', 'Tenancy end date coming up', `${ukDate(p.tenant.leaseEnd)} · ${whenText(p.tenant.leaseEnd)}`, { act: 'tenant' });
     const missing = r.items.filter(i => i.status === 'missing' && i.legal);
@@ -405,7 +413,7 @@ document.addEventListener('DOMContentLoaded', function() {
       // Calm by design: the single most important thing, a quiet summary, and everything else one tap away.
       const scope = activeProperties().length ? activeProperties() : [p];
       const many = scope.length > 1;
-      const items = properties.flatMap(q => attentionFor(q, properties.length > 1)).sort((x, y) => x.rank - y.rank);
+      const items = properties.flatMap(q => attentionFor(q, properties.length > 1, q === scope[0])).sort((x, y) => x.rank - y.rank || x.on.localeCompare(y.on));
       const today = todayIso(), monthStart = today.slice(0, 8) + '01';
       let due = 0, got = 0, open = 0, upToDate = 0;
       scope.forEach(q => {
@@ -458,7 +466,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="row check-row status-${item.status}">
           <span class="dot dot-${item.status}" aria-hidden="true"></span>
           <button class="row-text" data-action="check-info" data-key="${esc(item.key)}">
-            <strong>${esc(item.label)}${item.legal ? '' : ' <em class="gp">good practice</em>'}</strong><small class="st-${item.status}">${statusText(item)}</small>
+            <strong>${esc(item.label)}${item.legal ? '' : ' <em class="gp">good practice</em>'}</strong><small class="st-${item.status}">${statusText(item)}${item.key === 'epc' && item.minimum && /^(ok|soon)$/.test(item.status) && !(p.compliance || {}).epcRating ? ' · add its rating' : ''}</small>
           </button>
           ${item.kind === 'yes' && (item.status === 'ok' || item.status === 'missing')
             ? `<button class="check-toggle ${item.status === 'ok' ? 'on' : ''}" data-check="${esc(item.key)}" aria-pressed="${item.status === 'ok'}" aria-label="${esc(item.label)} done">${item.status === 'ok' ? ICON.tick : 'No'}</button>`
@@ -536,7 +544,7 @@ document.addEventListener('DOMContentLoaded', function() {
           <button class="tile tile-sky" data-action="${t && t.name ? 'contact' : 'tenant'}">
             ${chip('user', 'glass')}
             <span class="tile-body"><small>Tenant</small><strong>${t && t.name ? esc(t.name) : 'Add tenant'}</strong>
-              <span>${t && t.rentAmount ? money(t.rentAmount) + ' a month' : 'Name, contact, rent'}</span></span>
+              <span>${t && t.rentAmount ? money(RentUKLib.rentAt(t, todayIso())) + ' a month' : 'Name, contact, rent'}</span></span>
           </button>
           <button class="tile tile-sky" data-action="repairs">
             ${chip('wrench', 'glass', iss.urgent ? 'ichip-warn' : '')}
@@ -588,12 +596,13 @@ document.addEventListener('DOMContentLoaded', function() {
         <p>Set the date RentUK should start counting rent due, then record payments as they arrive.</p>
         <button class="btn" data-action="tenant-rent">Set tracking date</button></div>`;
     const today = todayIso(), monthStart = today.slice(0, 8) + '01';
+    const next = RentUKLib.nextRent(t, today);
     const thisMonthDue = RentUKLib.expectedBetween(t, monthStart, today.slice(0, 8) + '31');
     const gotMonth = RentUKLib.received(payments, monthStart, today, p.id);
     return `
       <div class="rent-card glass tone-${rs.tone}">
         <div class="grow">
-          <small>${rs.tone === 'bad' ? 'Rent overdue' : 'Rent'}</small>
+          <small>${rs.label || 'Rent'}</small>
           <strong>${esc(rs.amount || rs.title)}</strong>
           <span>${esc(rs.text)}</span>
         </div>
@@ -603,7 +612,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="stat"><small>Due this month</small><strong>${money2(thisMonthDue)}</strong></div>
         <div class="stat"><small>Received this month</small><strong>${money2(gotMonth)}</strong></div>
       </div>
-      <p class="fine">Tracking from ${esc(ukDate(L.from))}.</p>
+      <p class="fine">Tracking from ${esc(ukDate(L.from))}.${next ? ` ${money2(next.amount)} from ${esc(ukDate(next.from))}.` : ''}</p>
       <div class="more-pair">
         <button class="more-btn" data-action="tenant-rent">Edit rent amount${ICON.chevron}</button>
         ${RentUKLib.nationOf(p) === 'england' ? `<button class="more-btn" data-action="raise-rent">Raise the rent${ICON.chevron}</button>` : ''}
@@ -611,10 +620,15 @@ document.addEventListener('DOMContentLoaded', function() {
       ${owedLine}
       ${list.length ? pager('payments', list, paymentRow) : '<p class="empty">No payments recorded yet.</p>'}`;
   }
+  // Money from someone who has moved out says so, as it doesn't count towards the current tenant's rent.
+  const formerName = x => {
+    const p = x.tenancyId && properties.find(q => q.id === x.propertyId), t = p && (p.pastTenants || []).find(q => q.id === x.tenancyId);
+    return t ? `from ${t.name || 'a former tenant'}` : '';
+  };
   const paymentRow = x => `
     <button class="row" data-action="payment" data-id="${esc(x.id)}">
       ${chip('pound', 'sky', 'ichip-sm')}
-      <span class="row-text"><strong>${esc(ukDate(x.date))}</strong><small>${esc(x.note || 'Rent payment')}</small></span>
+      <span class="row-text"><strong>${esc(ukDate(x.date))}</strong><small>${esc([x.note || 'Rent payment', formerName(x)].filter(Boolean).join(' · '))}</small></span>
       <span class="amount amount-in">+${money2(x.amount)}</span>
     </button>`;
 
@@ -663,6 +677,7 @@ document.addEventListener('DOMContentLoaded', function() {
         ${field('i-reported', 'Reported', 'date', i.reported, `max="${todayIso()}"`)}
         ${field('i-done', 'Done on', 'date', i.doneOn, `max="${todayIso()}"`)}
       </div>
+      ${moveField('i-prop', existing)}
       <p class="fine">When it’s done, the final cost is added to this property’s costs for you.</p>` : ''}
       <div class="sheet-actions">
         ${existing ? '<button class="btn btn-quiet" id="i-del">Delete</button>' : ''}
@@ -676,9 +691,12 @@ document.addEventListener('DOMContentLoaded', function() {
       pick('prio', v => { pr = v; });
       pick('stat', v => { st = v; });
       if (existing) s.querySelector('#i-del').onclick = () => {
-        issues = issues.filter(x => x !== existing);
-        expenses = expenses.filter(e => e.issueId !== existing.id);
-        saveData(); closeSheet(); render();
+        const linked = expenses.find(e => e.issueId === existing.id);
+        confirmDelete('Delete this repair?', `${existing.title} will be removed${linked ? `, along with its cost of ${money2(linked.amount)} in your costs and tax figures` : ''}. This can’t be undone.`, () => {
+          issues = issues.filter(x => x !== existing);
+          expenses = expenses.filter(e => e.issueId !== existing.id);
+          saveData(); render();
+        }, () => issueSheet(p, existing));
       };
       s.querySelector('#i-save').onclick = () => {
         const title = s.querySelector('#i-title').value.trim();
@@ -688,9 +706,10 @@ document.addEventListener('DOMContentLoaded', function() {
         if (existing) Object.assign(next, { status: st, contractor: s.querySelector('#i-contractor').value.trim(), quote: num('#i-quote'), cost: num('#i-cost'),
           reported: s.querySelector('#i-reported').value || i.reported, doneOn: st === 'done' ? (s.querySelector('#i-done').value || todayIso()) : '' });
         let rec = existing;
-        if (existing) Object.assign(existing, next);
+        const was = existing && existing.title + (existing.contractor ? ' (' + existing.contractor + ')' : '');
+        if (existing) { Object.assign(existing, next); moveTo(s, '#i-prop', existing); }
         else { rec = { id: 'iss_' + Date.now(), propertyId: p.id, status: 'open', contractor: '', quote: null, cost: null, reported: todayIso(), doneOn: '', ...next }; issues.push(rec); }
-        syncRepairCost(p, rec);
+        syncRepairCost(p, rec, was);
         saveData(); closeSheet(); screen = 'property'; propView = 'repairs'; render();
       };
     });
@@ -972,12 +991,14 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   // A finished repair with a cost becomes one linked cost record (kept in step if edited, removed if reopened).
-  function syncRepairCost(p, rec) {
+  // `was`: the wording RentUK gave the cost before this edit.
+  function syncRepairCost(p, rec, was) {
     const linked = expenses.find(e => e.issueId === rec.id);
     if (rec.status === 'done' && rec.cost != null && rec.cost > 0) {
-      const data = { description: rec.title + (rec.contractor ? ' (' + rec.contractor + ')' : ''), amount: rec.cost, date: rec.doneOn || todayIso(), category: 'repairs' };
-      if (linked) Object.assign(linked, data);
-      else expenses.push({ id: Date.now(), propertyId: p.id, issueId: rec.id, ...data });
+      const description = rec.title + (rec.contractor ? ' (' + rec.contractor + ')' : ''), data = { amount: rec.cost, date: rec.doneOn || todayIso(), propertyId: rec.propertyId };
+      // The landlord's own wording and category, if changed in Costs, are kept.
+      if (linked) Object.assign(linked, data, was === undefined || linked.description === was ? { description } : {});
+      else expenses.push({ id: Date.now(), issueId: rec.id, description, category: 'repairs', ...data });
     } else if (linked) expenses = expenses.filter(e => e !== linked);
   }
 
@@ -1073,13 +1094,16 @@ document.addEventListener('DOMContentLoaded', function() {
   // `former` records money from someone who has moved out, so it never counts as the current tenant's rent.
   function paymentSheet(p, existing, former) {
     if (!p) return;
-    const rent = former ? former.amount : (p.tenant && RentUKLib.rentAt(p.tenant, todayIso())) || '';
+    const L = !former && p.tenant ? ledgerFor(p) : null, month = L ? RentUKLib.rentAt(p.tenant, todayIso()) : 0;
+    // After a part payment, offer what is left rather than a whole month.
+    const rent = former ? former.amount : (L && L.arrears && L.arrears < month ? L.arrears : month) || '';
     openSheet(existing ? 'Rent payment' : former ? `Payment from ${esc(former.tenant.name || 'former tenant')}` : 'Record a payment', `
       <div class="field-row">
         ${field('pay-amount', 'Amount (£)', 'number', existing ? existing.amount : rent, 'inputmode="decimal" step="0.01" min="0"')}
         ${field('pay-date', 'Date received', 'date', existing ? existing.date : todayIso(), `max="${todayIso()}"`)}
       </div>
       ${field('pay-note', 'Note (optional)', 'text', existing ? existing.note : '', 'maxlength="80" placeholder="Bank transfer" autocomplete="off"')}
+      ${existing ? moveField('pay-prop', existing) : ''}
       ${existing ? docLink(existing) : `<button class="link-btn" id="pay-doc">${ICON.doc}Fill in from a photo or PDF</button>`}
       <p class="fine">Record money that has actually arrived. Partial payments are fine.</p>
       <div class="sheet-actions">
@@ -1088,14 +1112,15 @@ document.addEventListener('DOMContentLoaded', function() {
       </div>`, s => {
       if (!existing) s.querySelector('#pay-doc').onclick = () => docSheet(p, 'rent', former);
       wireDocLink(s, p, existing);
-      if (existing) s.querySelector('#pay-del').onclick = () => { payments = payments.filter(x => x !== existing); saveData(); closeSheet(); render(); };
+      if (existing) s.querySelector('#pay-del').onclick = () => confirmDelete('Delete this payment?', `${money2(existing.amount)} received on ${ukDate(existing.date)} will be removed, and the rent owed is worked out again. This can’t be undone.`,
+        () => { payments = payments.filter(x => x !== existing); saveData(); render(); }, () => paymentSheet(p, existing));
       s.querySelector('#pay-save').onclick = () => {
         const amount = Math.round(parseFloat(s.querySelector('#pay-amount').value) * 100) / 100;
         const date = s.querySelector('#pay-date').value;
         const note = s.querySelector('#pay-note').value.trim();
         if (!(amount > 0) || !date) return sheetError(s, 'Add the amount and the date it arrived.');
         if (date > todayIso()) return sheetError(s, 'The date can’t be in the future.');
-        if (existing) Object.assign(existing, { amount, date, note });
+        if (existing) { Object.assign(existing, { amount, date, note }); moveTo(s, '#pay-prop', existing); }
         else payments.push({ id: 'pay_' + Date.now(), propertyId: p.id, date, amount, note, ...(former ? { tenancyId: former.tenant.id } : {}) });
         saveData(); closeSheet(); screen = 'money'; moneyView = 'rent'; render();
       };
@@ -1197,6 +1222,25 @@ document.addEventListener('DOMContentLoaded', function() {
     if (actions[a]) actions[a]();
   }
 
+  // ---- The phone's Back button closes what is open, then goes to Home, and only then leaves RentUK ----
+  // One history entry is kept while there is somewhere to go back to, so Back never drops a half-filled form by leaving the page.
+  const LAYERS = [['#delete-all-dialog', '#delete-cancel'], ['#doc-view', '#dv-back'], ['#print-view', '#pv-back'], ['#sheet', '.sheet-close'], ['#chat-screen', '#c-back'], ['#setup-wizard', '.wizard-back'], ['#setup-wizard', '.wizard-close']];
+  const openLayer = () => LAYERS.map(([box, btn]) => { const el = document.querySelector(box); return el && el.querySelector(btn); }).find(Boolean);
+  const canGoBack = () => !!openLayer() || (properties.length > 0 && (screen !== 'home' || homeList));
+  function holdBack() {
+    if (canGoBack() && !(history.state && history.state.rentuk)) history.pushState({ rentuk: true }, '');
+  }
+  document.addEventListener('click', () => setTimeout(holdBack)); // after the tap has opened or changed something
+  window.addEventListener('popstate', e => {
+    if (e.state && e.state.rentuk) return; // the browser's Forward button
+    const btn = openLayer();
+    if (btn) btn.click();
+    else if (screen === 'property' && propView !== 'main') { propView = 'main'; render(true); }
+    else if (canGoBack()) go('home');
+    else return history.back(); // nothing left to close: really leave
+    holdBack();
+  });
+
   // ---- Sheets: every form opens here, sized to fit the screen ----
   function openSheet(title, body, onMount) {
     closeSheet();
@@ -1215,20 +1259,44 @@ document.addEventListener('DOMContentLoaded', function() {
   }
   function closeSheet() { const s = document.getElementById('sheet'); if (s) s.remove(); }
 
+  // Nothing is deleted on one tap: say what goes, and let the landlord go back to the form.
+  function confirmDelete(title, text, onYes, onNo) {
+    openSheet(esc(title), `<p class="story">${esc(text)}</p>
+      <div class="sheet-actions"><button class="btn btn-quiet" id="cd-no">Cancel</button><button class="btn btn-danger" id="cd-yes">Delete</button></div>`, s => {
+      s.querySelector('#cd-no').onclick = onNo;
+      s.querySelector('#cd-yes').onclick = () => { onYes(); closeSheet(); };
+    });
+  }
+  // Lets a cost, payment or repair recorded against the wrong property be moved. Only shown with more than one property.
+  const moveField = (id, rec) => properties.length > 1 ? `<label class="field" for="${id}"><span>Property</span><select id="${id}">${properties
+    .map(x => `<option value="${esc(x.id)}" ${x.id === rec.propertyId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>` : '';
+  function moveTo(s, id, rec) {
+    const el = s.querySelector(id), to = el && properties.find(x => String(x.id) === el.value);
+    if (!to || to.id === rec.propertyId) return;
+    rec.propertyId = to.id;
+    delete rec.tenancyId; // the former tenant it was from belongs to the old property
+    if (docFor(rec)) docFor(rec).propertyId = to.id;
+    currentPropertyId = to.id; // show it where it went (saved by saveData)
+  }
+
   const field = (id, label, type, value, extra = '') =>
     `<label class="field" for="${id}"><span>${label}</span><input id="${id}" type="${type}" value="${esc(value == null ? '' : value)}" ${extra}></label>`;
 
   function expenseSheet(p, existing) {
     let cat = existing ? existing.category : 'repairs';
+    // A finished repair's cost: the two are one record to the landlord, so a change here changes the repair as well.
+    const repair = existing && existing.issueId ? issues.find(i => i.id === existing.issueId) : null;
     openSheet(existing ? 'Cost' : 'Add a cost', `
       ${field('x-desc', 'What was it?', 'text', existing && existing.description, 'placeholder="Boiler repair" autocomplete="off"')}
       <div class="field-row">
         ${field('x-amount', 'Amount (£)', 'number', existing && existing.amount, 'inputmode="decimal" step="0.01" min="0" placeholder="0.00"')}
-        ${field('x-date', 'Date', 'date', existing ? existing.date : todayIso())}
+        ${field('x-date', 'Date', 'date', existing ? existing.date : todayIso(), `max="${todayIso()}"`)}
       </div>
       <div class="chips" role="group" aria-label="Category">
         ${Object.entries(CATEGORY).map(([k, [ic, label]]) => `<button class="chip ${k === cat ? 'on' : ''}" data-cat="${k}" aria-pressed="${k === cat}">${ICON[ic]}${label}</button>`).join('')}
       </div>
+      ${existing && !repair ? moveField('x-prop', existing) : ''}
+      ${repair ? `<p class="fine">This is the cost of the repair “${esc(repair.title)}”. Changes here update the repair too.</p>` : ''}
       ${existing ? docLink(existing) : `<button class="link-btn" id="x-doc">${ICON.doc}Fill in from a receipt or invoice</button>`}
       <div class="sheet-actions">
         ${existing ? '<button class="btn btn-quiet" id="x-del">Delete</button>' : ''}
@@ -1240,15 +1308,23 @@ document.addEventListener('DOMContentLoaded', function() {
       });
       if (!existing) s.querySelector('#x-doc').onclick = () => docSheet(p, 'invoice');
       wireDocLink(s, p, existing);
-      if (existing) s.querySelector('#x-del').onclick = () => {
-        expenses = expenses.filter(x => x !== existing); saveData(); closeSheet(); render();
-      };
+      if (existing) s.querySelector('#x-del').onclick = () => confirmDelete('Delete this cost?', `${existing.description}, ${money2(existing.amount)}, will be removed from your costs and tax figures.${repair ? ' The repair itself stays, with no cost.' : ''} This can’t be undone.`, () => {
+        expenses = expenses.filter(x => x !== existing);
+        if (repair) repair.cost = null;
+        saveData(); render();
+      }, () => expenseSheet(p, existing));
       s.querySelector('#x-save').onclick = () => {
         const description = s.querySelector('#x-desc').value.trim();
-        const amount = parseFloat(s.querySelector('#x-amount').value);
+        const amount = Math.round(parseFloat(s.querySelector('#x-amount').value) * 100) / 100;
         const date = s.querySelector('#x-date').value;
-        if (!description || !(amount >= 0) || !date) return sheetError(s, 'Add what it was, the amount and the date.');
-        if (existing) Object.assign(existing, { description, amount, date, category: cat });
+        if (!description || Number.isNaN(amount) || !date) return sheetError(s, 'Add what it was, the amount and the date.');
+        if (!(amount > 0)) return sheetError(s, 'The amount must be more than £0. For a refund, lower the cost it belongs to.');
+        if (date > todayIso()) return sheetError(s, 'The date can’t be in the future. Add the cost once you have paid it.');
+        if (existing) {
+          Object.assign(existing, { description, amount, date, category: cat });
+          if (repair) Object.assign(repair, { cost: amount, doneOn: date });
+          moveTo(s, '#x-prop', existing);
+        }
         else expenses.push({ id: Date.now(), date, description, amount, category: cat, propertyId: p.id });
         saveData(); closeSheet(); moneyView = 'expenses'; screen = 'money'; render();
       };
@@ -1277,10 +1353,8 @@ document.addEventListener('DOMContentLoaded', function() {
         scope = b.dataset.scope;
         s.querySelectorAll('[data-scope]').forEach(o => { o.classList.toggle('on', o === b); o.setAttribute('aria-pressed', o === b); });
       });
-      if (existing) s.querySelector('#d-del').onclick = () => {
-        closeSheet();
-        if (kind === 'aob') deleteAOBReminder(existing.id); else deleteReminder(existing.id);
-      };
+      if (existing) s.querySelector('#d-del').onclick = () => confirmDelete('Delete this date?', `${existing.name} will be removed${properties.length > 1 && !existing.propertyId ? ' for all your properties' : ''}. This can’t be undone.`,
+        () => { if (kind === 'aob') deleteAOBReminder(existing.id); else deleteReminder(existing.id); }, () => dateSheet(kind, id));
       s.querySelector('#d-save').onclick = () => {
         const name = s.querySelector('#d-name').value.trim();
         const dueDate = s.querySelector('#d-date').value;
@@ -1299,7 +1373,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const t = p.tenant || {};
     const nation = RentUKLib.nationOf(p);
     let tab = startTab || 'who';
-    const past = (p.pastTenants || []).length;
+    const past = (p.pastTenants || []).length, undo = RentUKLib.lastEnded(p);
+    const hasRent = parseFloat(t.rentAmount) > 0, rentNow = RentUKLib.rentAt(t, todayIso()), next = RentUKLib.nextRent(t, todayIso());
     openSheet(`Tenancy · ${esc(p.name)}`, `
       <div class="seg seg-3" role="tablist" aria-label="Tenancy details">
         <button data-ttab="who" role="tab">Tenant</button><button data-ttab="rent" role="tab">Rent</button><button data-ttab="dep" role="tab">Deposit</button>
@@ -1313,6 +1388,7 @@ document.addEventListener('DOMContentLoaded', function() {
         </div>
         ${nation === 'england' ? '<p class="fine">Since 1 May 2026, private tenancies in England are periodic (rolling). Section 21 is abolished; ending one needs a legal ground.</p>' : ''}
         ${past ? `<p class="fine">${past} past ${past === 1 ? 'tenancy' : 'tenancies'} kept in your records.</p>` : ''}
+        ${undo ? `<button class="link-btn" id="t-undo">Ended by mistake? Bring back ${esc(undo.name || 'the last tenancy')}</button>` : ''}
       </div>
       <div class="tpanel" data-panel="rent" hidden>
         <div class="field-row">
@@ -1320,8 +1396,9 @@ document.addEventListener('DOMContentLoaded', function() {
           ${field('t-due', 'Due on day', 'number', t.rentDueDay || (t.leaseStart ? Number(t.leaseStart.slice(8)) : ''), 'inputmode="numeric" min="1" max="31" placeholder="1"')}
         </div>
         ${field('t-from', 'Track rent from', 'date', t.rentFrom || t.leaseStart || todayIso())}
-        ${parseFloat(t.rentAmount) > 0 ? field('t-change', 'New amount applies from', 'date', todayIso()) : ''}
-        <p class="fine">${parseFloat(t.rentAmount) > 0 ? 'A new amount counts only from its date. Fixing a mistake? Pick the date the right amount began.' : 'RentUK counts rent due from the tracking date and compares it with the payments you record.'}</p>
+        ${hasRent ? `<label class="check-line" for="t-fix"><input id="t-fix" type="checkbox"><span>I’m fixing a wrong amount</span></label>
+        ${field('t-change', 'New amount applies from', 'date', next ? next.from : todayIso())}` : ''}
+        <p class="fine" id="t-rent-note">${hasRent ? (next ? `The rent is ${money2(rentNow)} now. ` : '') + 'A new amount counts only from its date. Tick the box if the old amount was never right.' : 'RentUK counts rent due from the tracking date and compares it with the payments you record.'}</p>
       </div>
       <div class="tpanel" data-panel="dep" hidden>
         <div class="field-row">
@@ -1362,6 +1439,28 @@ document.addEventListener('DOMContentLoaded', function() {
       live();
       const change = s.querySelector('#t-change');
       if (change) change.addEventListener('input', () => { change.dataset.touched = '1'; });
+      // Fixing a wrong amount replaces it for its whole time, so there is no start date to pick.
+      const fix = s.querySelector('#t-fix');
+      if (fix) fix.onchange = () => {
+        s.querySelector('[for="t-change"]').hidden = fix.checked;
+        s.querySelector('#t-rent-note').textContent = fix.checked ? `Replaces ${money2(rentNow)} for as long as it was recorded, so past months and tax are worked out again.${next ? ` The change on ${ukDate(next.from)} stays.` : ''}`
+          : 'A new amount counts only from its date. Tick the box if the old amount was never right.';
+        if (next) s.querySelector('#t-rent').value = fix.checked ? rentNow : t.rentAmount;
+        live();
+      };
+      // A new tenancy that starts soon, or began in the last month, is tracked from its first day.
+      // An older start is left alone: counting from it would show every past month as unpaid.
+      // Correcting the start later moves both the tracking date and the due day, if they came from it.
+      const start = s.querySelector('#t-start'), from = s.querySelector('#t-from'), dueEl = s.querySelector('#t-due');
+      [from, dueEl].forEach(el => el.addEventListener('input', () => { el.dataset.touched = '1'; }));
+      const startDay = t.leaseStart ? Number(t.leaseStart.slice(8)) : 0;
+      start.addEventListener('input', () => {
+        if (!start.value) return;
+        if (!from.dataset.touched && t.leaseStart && t.rentFrom === t.leaseStart) from.value = start.value;
+        else if (!from.dataset.touched && !t.leaseStart) from.value = daysFrom(start.value) >= -31 ? start.value : t.rentFrom || todayIso();
+        if (!dueEl.dataset.touched && (!t.rentDueDay || t.rentDueDay === startDay)) dueEl.value = Number(start.value.slice(8));
+      });
+      if (undo) s.querySelector('#t-undo').onclick = () => { Object.assign(p, RentUKLib.reopenTenancy(p)); saveData(); closeSheet(); render(); };
       const end = s.querySelector('#t-end-tenancy');
       if (end) end.onclick = () => endTenancySheet(p);
       s.querySelector('#t-save').onclick = () => {
@@ -1374,10 +1473,13 @@ document.addEventListener('DOMContentLoaded', function() {
         if (r.depositProtected && r.depositReceived && r.depositProtected < r.depositReceived) { show('dep'); return sheetError(s, 'The protected date can’t be before the date it was received.'); }
         const oldRent = parseFloat(t.rentAmount) || 0, newRent = parseFloat(r.rentAmount) || 0;
         const changeEl = s.querySelector('#t-change');
-        const rentHistory = oldRent > 0 && changeEl
+        if (hasRent && !(newRent > 0)) { show('rent'); return sheetError(s, 'Add the monthly rent. If the tenant has left, use End tenancy.'); }
+        const fixed = fix && fix.checked && newRent > 0 ? RentUKLib.correctRent(t, newRent, todayIso()) : null;
+        const rentHistory = fixed ? fixed.rentHistory : oldRent > 0 && changeEl
           ? RentUKLib.changeRent(t, newRent, changeEl.value || todayIso(), changeEl.dataset.touched === '1') : t.rentHistory;
+        const raised = newRent > rentNow && !fixed;
         p.tenant = { ...t, name, contact: s.querySelector('#t-contact').value.trim(), leaseStart: s.querySelector('#t-start').value,
-          leaseEnd: s.querySelector('#t-end').value, rentAmount: newRent, rentHistory,
+          leaseEnd: s.querySelector('#t-end').value, rentAmount: fixed ? fixed.rentAmount : newRent, rentHistory,
           rentDueDay: due || undefined, rentFrom: s.querySelector('#t-from').value || undefined,
           depositAmount: r.depositAmount === '' ? undefined : String(Math.max(0, parseFloat(r.depositAmount) || 0)),
           depositScheme: s.querySelector('#t-scheme').value.trim() || undefined, depositRef: s.querySelector('#t-ref').value.trim() || undefined,
@@ -1387,6 +1489,10 @@ document.addEventListener('DOMContentLoaded', function() {
         const depNow = RentUKLib.depositCheck(nation, r, todayIso());
         if (r.depositProtected && !depNow.late) comp.deposit = true;
         else if (r.depositAmount !== '' && parseFloat(r.depositAmount) === 0) comp.deposit = 'na';
+        // A deposit added later, or a protected date taken back out, means the check is no longer answered.
+        else if ((parseFloat(r.depositAmount) > 0 && comp.deposit === 'na') || (t.depositProtected && !r.depositProtected && comp.deposit === true)) delete comp.deposit;
+        // The new rent is recorded, so the two dates "Raise the rent" added are done.
+        if (raised) aobReminders.filter(a => a.propertyId === p.id && !a.completed && /^(Rent notice: last day|New rent starts:)/.test(a.name)).forEach(a => { a.completed = true; });
         p.compliance = comp;
         saveData(); closeSheet(); render();
       };
@@ -1407,6 +1513,8 @@ document.addEventListener('DOMContentLoaded', function() {
       s.querySelector('#e-no').onclick = () => tenantSheet(p);
       s.querySelector('#e-yes').onclick = () => {
         const endedOn = s.querySelector('#e-date').value || todayIso();
+        if (endedOn > todayIso()) return sheetError(s, 'The date can’t be in the future. End the tenancy once the tenant has left.');
+        if (t.leaseStart && endedOn < t.leaseStart) return sheetError(s, `The end can’t be before the tenancy started (${ukDate(t.leaseStart)}).`);
         Object.assign(p, RentUKLib.endTenancy(p, endedOn, 'ten_' + Date.now()));
         saveData(); closeSheet(); render();
       };
@@ -1418,12 +1526,14 @@ document.addEventListener('DOMContentLoaded', function() {
   function contactSheet(p) {
     const t = p && p.tenant;
     if (!t) return tenantSheet(p);
-    const { email, phone } = contactWays(t.contact);
+    const { email, phone } = contactWays(t.contact), phones = RentUKLib.phonesIn(t.contact);
+    // Joint tenants: a Call and Text button for each number, told apart by its last three digits.
+    const which = n => phones.length > 1 ? ` …${n.slice(-3)}` : '';
     const way = (href, icon, tone, label) => `<a class="way" href="${esc(href)}">${chip(icon, tone)}${label}</a>`;
     openSheet(esc(t.name), `
-      <p class="sheet-lead"><span>${esc(p.name)}${t.leaseEnd ? ` · lease ends ${esc(ukDate(t.leaseEnd))}` : ''}${t.rentAmount ? ` · ${money(t.rentAmount)} a month` : ''}</span></p>
+      <p class="sheet-lead"><span>${esc(p.name)}${t.leaseEnd ? ` · lease ends ${esc(ukDate(t.leaseEnd))}` : ''}${t.rentAmount ? ` · ${money(RentUKLib.rentAt(t, todayIso()))} a month` : ''}</span></p>
       ${phone || email ? `<div class="ways">
-        ${phone ? way('tel:' + phone, 'phone', 'sky', 'Call') + way('sms:' + phone, 'chat', 'indigo', 'Text') : ''}
+        ${phones.map(n => way('tel:' + n, 'phone', 'sky', 'Call' + which(n)) + way('sms:' + n, 'chat', 'indigo', 'Text' + which(n))).join('')}
         ${email ? way('mailto:' + email + '?subject=' + encodeURIComponent(p.name), 'mail', 'sky', 'Email') : ''}
       </div>` : '<p class="story">No phone number or email saved yet.</p>'}
       <button class="btn btn-ghost" id="t-edit">Edit tenant and rent</button>`, s => {
@@ -1506,6 +1616,7 @@ document.addEventListener('DOMContentLoaded', function() {
       s.querySelector('#le-yes').onclick = () => {
         const on = s.querySelector('#le-date').value || todayIso();
         if (on > todayIso()) return sheetError(s, 'The date can’t be in the future.');
+        if (p.tenant && p.tenant.leaseStart && on < p.tenant.leaseStart) return sheetError(s, `That is before the tenancy started (${ukDate(p.tenant.leaseStart)}).`);
         Object.assign(p, RentUKLib.endTenancy(p, on, 'ten_' + Date.now()), { letEnded: on });
         currentPropertyId = (activeProperties()[0] || p).id;
         Object.keys(pageAt).forEach(k => delete pageAt[k]);
@@ -1930,9 +2041,10 @@ document.addEventListener('DOMContentLoaded', function() {
 
   function taxInfoSheet() {
     openSheet('How the tax estimate works', `
-      <p class="story">Rent is worked out from each tenant’s monthly rent and lease dates inside this tax year (6 April to 5 April). Costs are the ones you’ve added.</p>
+      <p class="story">Rent is worked out from each tenant’s monthly rent, any rent changes and lease dates inside this tax year (6 April to 5 April). Costs are the ones you’ve added.</p>
       <p class="story">If your costs are under £1,000, the £1,000 property allowance gives a lower profit, so we use it. You can claim one or the other, not both.</p>
       <p class="story">Mortgage interest (add it as a cost with the Mortgage interest category) is not taken off the rent. It gives a tax credit of 20% of the interest instead, worked out here on the lower of the interest and your profit. The credit can’t be combined with the £1,000 allowance.</p>
+      <p class="story">The 20%, 40% and 45% rates are for England, Wales and Northern Ireland. If you live in Scotland, your rates are different: <a href="https://www.gov.uk/scottish-income-tax" target="_blank" rel="noopener noreferrer">see Scottish Income Tax</a>. Higher rates on rental income are planned from April 2027 and are not used here.</p>
       <p class="story">Rent counts until a tenancy is ended in RentUK; a fixed-term end date doesn’t stop it, because tenancies carry on until they end.</p>
       <p class="story">It leaves out other income, joint ownership, your personal allowance and the other limits HMRC puts on the mortgage interest credit. It’s a rough guide, not tax advice. Check with HMRC or an accountant.</p>`);
   }
@@ -2400,7 +2512,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // Function to toggle AOB status
   function toggleAOBStatus(id) {
-    const aob = aobReminders.find(a => a.id === id);
+    const aob = aobReminders.find(a => String(a.id) === String(id));
     if (aob) {
       aob.completed = !aob.completed;
       saveData();
@@ -2588,7 +2700,9 @@ document.addEventListener('DOMContentLoaded', function() {
       const costs = expenses.filter(e => e.propertyId === p.id && e.date >= ty.start && e.date <= until);
       const byCat = {};
       costs.forEach(e => { byCat[e.category || 'other'] = (byCat[e.category || 'other'] || 0) + (Number(e.amount) || 0); });
-      const costTotal = costs.reduce((n, e) => n + (Number(e.amount) || 0), 0);
+      // Mortgage interest is listed but not taken off, the same as in the tax summary.
+      const interest = byCat.mortgage || 0;
+      const costTotal = costs.reduce((n, e) => n + (Number(e.amount) || 0), 0) - interest;
       const iss = issues.filter(i => i.propertyId === p.id);
       const open = iss.filter(i => i.status !== 'done');
       const doneYear = iss.filter(i => i.status === 'done' && i.doneOn >= ty.start);
@@ -2605,10 +2719,10 @@ document.addEventListener('DOMContentLoaded', function() {
           <h3>Money, tax year ${esc(ty.label)} to ${esc(ukDate(until))} (actual, as recorded)</h3>
           <table>
             <tr><td>Rent received</td><td class="n">${money2(got)}</td></tr>
-            <tr><td>Costs</td><td class="n">−${money2(costTotal)}</td></tr>
-            ${Object.entries(byCat).map(([k, v]) => `<tr class="sub"><td>${esc(k)}</td><td class="n">${money2(v)}</td></tr>`).join('')}
-            <tr class="tot"><td>Profit before tax</td><td class="n">${money2(got - costTotal)}</td></tr>
-            ${L.rent ? `<tr><td>Rent arrears now</td><td class="n">${L.arrears ? money2(L.arrears) + ' (since ' + esc(ukDate(L.oldestUnpaid)) + ')' : 'None'}</td></tr>` : ''}
+            <tr><td>Costs${interest ? ' (not mortgage interest)' : ''}</td><td class="n">−${money2(costTotal)}</td></tr>
+            ${Object.entries(byCat).map(([k, v]) => `<tr class="sub"><td>${esc(Object.hasOwn(CATEGORY, k) ? CATEGORY[k][1] : 'Other')}</td><td class="n">${money2(v)}</td></tr>`).join('')}
+            <tr class="tot"><td>Rent less costs</td><td class="n">${money2(got - costTotal)}</td></tr>
+            ${L.rent ? `<tr><td>Rent arrears now</td><td class="n">${L.overdue ? money2(L.overdue) + ' (since ' + esc(ukDate(L.oldestUnpaid)) + ')' : 'None'}</td></tr>` : ''}
             ${pastArrearsFor(p).map(x => `<tr><td>Owed by former tenant${withTenant && x.tenant.name ? ' ' + esc(x.tenant.name) : ''}</td><td class="n">${money2(x.ledger.arrears)}</td></tr>`).join('')}
           </table>
           ${t ? `<h3>Deposit</h3><p>${dep.amount ? `${money2(dep.amount)}${t.depositScheme ? ' · ' + esc(t.depositScheme) : ''}${dep.protectedOn ? ' · protected ' + esc(ukDate(dep.protectedOn)) + (dep.late ? ' (after the deadline)' : '') : ' · not recorded as protected'}${dep.overCap ? ' · over the legal cap' : ''}` : 'No deposit recorded.'}</p>` : ''}
@@ -2761,21 +2875,33 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   // ---- 60-second setup ----
+  // Closing setup part-way keeps the answers (in memory only) until it is opened again or finished.
+  let setupDraft = null;
   function showSetupWizard() {
     if (document.getElementById('setup-wizard')) return;
-    const answers = { name: '', rent: '', nation: 'england', compliance: {} };
+    const answers = setupDraft || (setupDraft = { name: '', rent: '', nation: 'england', compliance: {} });
     const overlay = document.createElement('div');
     overlay.id = 'setup-wizard';
     overlay.className = 'wizard-overlay';
     overlay.setAttribute('aria-label', 'Property setup');
     document.body.appendChild(overlay);
-    makeDialog(overlay);
+    makeDialog(overlay, () => close());
     const items = () => RentUKLib.NATION_ITEMS(answers.nation).filter(i => i.legal);
     // The chosen nation's legal checks (the nation is picked on step 1, before these are shown).
     const dates = () => items().filter(i => i.kind === 'date');
     const yeses = () => items().filter(i => i.kind === 'yes');
     const ynText = v => v === true ? 'Yes' : v === 'na' ? 'N/A' : 'No';
     let step = 0;
+    function keepAnswers() {
+      const val = id => { const el = overlay.querySelector(id); return el ? el.value : ''; };
+      if (step === 0) Object.assign(answers, { name: val('#wz-name').trim(), rent: val('#wz-rent'), nation: val('#wz-nation') });
+      if (step === 1) dates().forEach(i => {
+        const v = val('#wz-' + i.key), na = overlay.querySelector('#wz-na-' + i.key);
+        if (na && na.checked) answers.compliance[i.key] = 'na';
+        else if (v && v <= todayIso()) answers.compliance[i.key] = v; else delete answers.compliance[i.key];
+      });
+    }
+    function close() { keepAnswers(); overlay.remove(); if (step === 3) { loadDashboard(); } }
 
     function frame(body, nextLabel) {
       overlay.innerHTML = `
@@ -2788,9 +2914,9 @@ document.addEventListener('DOMContentLoaded', function() {
             <button class="btn wizard-next">${nextLabel}</button>
           </div>
         </div>`;
-      overlay.querySelector('.wizard-close').onclick = () => overlay.remove();
+      overlay.querySelector('.wizard-close').onclick = close;
       const back = overlay.querySelector('.wizard-back');
-      if (back) back.onclick = () => { step--; render(); };
+      if (back) back.onclick = () => { keepAnswers(); step--; render(); };
       overlay.querySelector('.wizard-next').onclick = next;
       const addHome = overlay.querySelector('[data-action="wz-add-home"]');
       if (addHome) addHome.onclick = () => window.RentUKPwa.add();
@@ -2893,6 +3019,7 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         properties.push(property);
         currentPropertyId = property.id;
+        setupDraft = null;
         saveData();
       } else {
         overlay.remove();
@@ -2905,7 +3032,6 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     overlay.addEventListener('keydown', e => {
-      if (e.key === 'Escape') overlay.remove();
       if (e.key === 'Enter' && e.target.tagName === 'INPUT') next();
     });
     render();

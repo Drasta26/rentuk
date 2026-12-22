@@ -159,12 +159,17 @@
       // Past tenancies count too: rent earned before a tenant left (or the property was sold) is still this year's income.
       let income = 0, after = '';
       tenanciesOf(p).forEach(t => {
-        const rent = parseFloat(t.rentAmount) || 0;
         // With no start date, a tenancy is taken to begin once the one before it ended, so no day is counted twice.
         const leaseFrom = date(t.leaseStart) || after || ty.start;
         // Tenancies run on until they are ended (a fixed-term end date does not stop rent), as in rentLedger.
         const leaseTo = date(t.endedOn) || ty.end;
-        income += rent * 12 * overlapDays(ty.start, ty.end, leaseFrom, leaseTo) / yearDays;
+        // Each rent counts only for the days it applied, so a rise part-way through the year is not backdated.
+        const { list } = rentHistoryOf(t);
+        const starts = [leaseFrom, ...list.slice(1).map(r => r.from).filter(d => d > leaseFrom && d <= leaseTo)];
+        starts.forEach((from, i) => {
+          const to = starts[i + 1] ? addDays(starts[i + 1], -1) : leaseTo;
+          income += rentAt(t, from) * 12 * overlapDays(ty.start, ty.end, from, to) / yearDays;
+        });
         if (date(t.endedOn)) after = addDays(t.endedOn, 1);
       });
       const mine = (expenses || []).filter(e => inYear(e) && e.propertyId === p.id);
@@ -272,8 +277,10 @@
   }
   // Where tracking starts: the date the landlord chose (stored, so it never moves), else the tenancy start.
   // With neither, rent is not tracked yet: nothing is counted as due.
+  // Never before the tenancy starts: a tenant who has not moved in yet owes nothing.
   function rentFromOf(t) {
-    return date(t && t.rentFrom) || date(t && t.leaseStart) || null;
+    const from = date(t && t.rentFrom), lease = date(t && t.leaseStart);
+    return (from && lease && lease > from ? lease : from || lease) || null;
   }
   // Rent history: [{ from, amount }], oldest first. The rent on a date is the latest change on or before it.
   function rentHistoryOf(t) {
@@ -290,6 +297,20 @@
     if (amount === base && !(dateEdited && history.length > 1)) return t.rentHistory;
     const before = amount === base ? history.slice(0, -1) : history;
     return [...before.filter(r => r.from < from), { from, amount }];
+  }
+  // Fixes a wrong amount without recording a rent change: the amount in force on `todayIso` (or the first one) is replaced.
+  function correctRent(t, amount, todayIso) {
+    const { list } = rentHistoryOf(t);
+    if (!list.length) return { rentAmount: amount, rentHistory: undefined };
+    let at = 0;
+    list.forEach((r, i) => { if (r.from <= todayIso) at = i; });
+    const history = list.map((r, i) => (i === at ? { ...r, amount } : r));
+    return { rentAmount: history[history.length - 1].amount, rentHistory: history };
+  }
+  // A rent change already recorded but not started yet: { from, amount }, or null.
+  function nextRent(t, todayIso) {
+    const now = rentAt(t, todayIso);
+    return rentHistoryOf(t).list.find(r => r.from > todayIso && r.amount !== now) || null;
   }
   // ---- Rent increase dates, England only (rules.js, RENT_INCREASE) ----
   // Dates the rent went up, oldest first. Cuts do not count.
@@ -374,11 +395,15 @@
     // Oldest due date not yet covered by payments (payments pay off the oldest rent first).
     let covered = paid, oldestUnpaid = null;
     for (const x of dues) { if (covered + 0.005 >= x.amount) covered -= x.amount; else { oldestUnpaid = x.d; break; } }
-    const nextDue = rent > 0 && from && !ended ? (dueDates(addDays(todayIso > from ? todayIso : addDays(from, -1), 1), addDays(todayIso > from ? todayIso : from, 62), day)[0] || null) : null;
+    const nextDue = rent > 0 && from && !ended ? (dueDates(todayIso >= from ? addDays(todayIso, 1) : from, addDays(todayIso > from ? todayIso : from, 62), day)[0] || null) : null;
+    // Rent due today is not late until tomorrow.
+    const last = dues[dues.length - 1];
+    const dueToday = last && last.d === todayIso && !ended && balance > 0.004 ? Math.round(Math.min(balance, last.amount) * 100) / 100 : 0;
     const lastPayment = paidList.length ? paidList[paidList.length - 1] : null;
     return {
       rent, from, day, expected, paid, balance, tracked: !!(rent > 0 && from),
       arrears: balance > 0.004 ? balance : 0,
+      dueToday, overdue: balance > 0.004 ? Math.round((balance - dueToday) * 100) / 100 : 0,
       credit: balance < -0.004 ? -balance : 0,
       oldestUnpaid, daysOverdue: oldestUnpaid ? daysBetween(oldestUnpaid, todayIso) : 0,
       nextDue, nextAmount: nextDue ? rentAt(t, nextDue) : 0, lastPayment, dueCount: dues.length
@@ -401,8 +426,21 @@
   function endTenancy(p, endedOn, id) {
     if (!p || !p.tenant) return p;
     const compliance = { ...(p.compliance || {}) };
-    PER_TENANCY_KEYS.forEach(k => { delete compliance[k]; });
-    return { ...p, tenant: null, compliance, pastTenants: [{ ...p.tenant, id, endedOn }, ...(p.pastTenants || [])].slice(0, 50) };
+    const checks = {}; // kept with the past tenancy, so an ending made by mistake can be undone in full
+    PER_TENANCY_KEYS.forEach(k => { if (compliance[k] !== undefined) checks[k] = compliance[k]; delete compliance[k]; });
+    // A tenancy that was brought back keeps its id, so payments already marked with it still count.
+    return { ...p, tenant: null, compliance, pastTenants: [{ ...p.tenant, id: p.tenant.id || id, endedOn, checks }, ...(p.pastTenants || [])].slice(0, 50) };
+  }
+  // The tenancy that ended last (only while nobody else has moved in).
+  function lastEnded(p) {
+    return p && !p.tenant && !p.letEnded ? tenanciesOf(p).pop() || null : null;
+  }
+  // Undo "End tenancy": the last tenancy and its own checks come back as they were.
+  function reopenTenancy(p) {
+    const t = lastEnded(p);
+    if (!t) return p;
+    const { endedOn, settled, checks, ...tenant } = t;
+    return { ...p, tenant, compliance: { ...(p.compliance || {}), ...(checks || {}) }, pastTenants: p.pastTenants.filter(x => x !== t) };
   }
 
   // Money actually received between two dates (inclusive), for one property or all.
@@ -450,7 +488,7 @@
   function depositCheck(nation, tenant, todayIso) {
     const t = tenant || {};
     const amount = parseFloat(t.depositAmount) || 0;
-    const rent = parseFloat(t.rentAmount) || 0;
+    const rent = rentAt(t, todayIso); // the rent now, not one that starts later
     let cap = null, capText = '';
     if (rent > 0) {
       if (nation === 'england') { const weeks = rent * 12 >= 50000 ? 6 : 5; cap = Math.floor(rent * 12 / 52 * weeks * 100) / 100; capText = `${weeks} weeks’ rent`; }
@@ -733,6 +771,7 @@
       ...(isSafeId(t.id) ? { id: t.id } : {}),
       ...(t.settled === true ? { settled: true } : {}),
       ...(date(t.endedOn) ? { endedOn: t.endedOn } : {}),
+      ...(date(t.endedOn) && t.checks && typeof t.checks === 'object' ? { checks: cleanCompliance(Object.fromEntries(PER_TENANCY_KEYS.map(k => [k, t.checks[k]]))) } : {}),
       ...(Array.isArray(t.rentHistory) ? { rentHistory: t.rentHistory.slice(0, 60).filter(r => r && date(r.from) && Number.isFinite(parseFloat(r.amount)) && parseFloat(r.amount) >= 0)
         .map(r => ({ from: r.from, amount: parseFloat(r.amount) })) } : {})
     };
@@ -897,7 +936,13 @@
     return new TextDecoder().decode(await subtle().decrypt({ name: 'AES-GCM', iv: unb64(String(locked.iv)) }, key, unb64(String(locked.data))));
   }
 
-  const RentUKLib = { currentLedger, RENT_INCREASE: RULES.RENT_INCREASE, rentRises, earliestRentRise, tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, changeRent, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  // Every phone number in the contact box (joint tenants often share it), up to four.
+  function phonesIn(text) {
+    const rest = String(text || '').replace(/[^\s,;]+@[^\s,;]+/g, ' ')
+      .replace(/\s+(?=(?:0|\+)\d{9})/g, ', '); // two numbers with only a space between them
+    return [...new Set((rest.match(/\+?\d[\d\s()-]{6,}\d/g) || []).map(n => n.replace(/[^\d+]/g, '')).filter(n => n.length <= 15))].slice(0, 4);
+  }
+  const RentUKLib = { phonesIn, correctRent, nextRent, lastEnded, reopenTenancy, currentLedger, RENT_INCREASE: RULES.RENT_INCREASE, rentRises, earliestRentRise, tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, changeRent, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, mtdTotals, buildXlsx, crc32, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 
