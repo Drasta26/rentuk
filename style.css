@@ -843,6 +843,8 @@ body:has(.wizard-overlay, .sheet-overlay, #chat-screen, #custom-alert) :is(#pwa-
 .more-btn { align-self: center; display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; padding: 10px 14px; min-height: 44px;
   color: var(--brand-text); font: inherit; font-weight: 700; font-size: 0.98rem; cursor: pointer; }
 .more-btn svg { width: 16px; height: 16px; }
+.more-pair { display: flex; justify-content: center; }
+@media (max-width: 350px) { .more-pair .more-btn { padding: 10px 8px; font-size: 0.9rem; white-space: nowrap; } }
 .quiet-sum { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--glass-line); padding-top: 14px; margin-top: auto; }
 .quiet-sum button { display: flex; flex-direction: column; align-items: center; gap: 1px; background: none; border: 0; padding: 4px; min-height: 44px; color: var(--text); font: inherit; cursor: pointer; }
 .quiet-sum button + button { border-left: 1px solid var(--glass-line); }

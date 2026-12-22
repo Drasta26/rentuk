@@ -580,7 +580,7 @@ document.addEventListener('DOMContentLoaded', function() {
         ${chip('pound', 'indigo')}
         <h2>Track rent for ${esc(p.name)}</h2>
         <p>Add the monthly rent and the day it is due. Then record each payment as it arrives and RentUK shows anything overdue.</p>
-        <button class="btn" data-action="tenant">Add rent details</button>
+        <button class="btn" data-action="tenant-rent">Add rent details</button>
       </div>
       ${owedLine}${list.length ? pager('payments', list, paymentRow) : ''}`;
     const rs = rentState(p), L = rs.L;
@@ -604,7 +604,10 @@ document.addEventListener('DOMContentLoaded', function() {
         <div class="stat"><small>Received this month</small><strong>${money2(gotMonth)}</strong></div>
       </div>
       <p class="fine">Tracking from ${esc(ukDate(L.from))}.</p>
-      ${RentUKLib.nationOf(p) === 'england' ? `<button class="more-btn" data-action="raise-rent">Raise the rent${ICON.chevron}</button>` : ''}
+      <div class="more-pair">
+        <button class="more-btn" data-action="tenant-rent">Edit rent amount${ICON.chevron}</button>
+        ${RentUKLib.nationOf(p) === 'england' ? `<button class="more-btn" data-action="raise-rent">Raise the rent${ICON.chevron}</button>` : ''}
+      </div>
       ${owedLine}
       ${list.length ? pager('payments', list, paymentRow) : '<p class="empty">No payments recorded yet.</p>'}`;
   }
@@ -1060,7 +1063,7 @@ document.addEventListener('DOMContentLoaded', function() {
         saveData(); closeSheet(); render();
         openSheet('Dates added', `
           <p class="story">Give your tenant ${R.form} by <strong>${esc(ukDate(r.noticeBy))}</strong>. The new rent of <strong>${money2(rent)}</strong> can start on <strong>${esc(ukDate(r.from))}</strong>.</p>
-          <p class="story">Both dates are on the Checks tab, under your checks. When the new rent starts, change it under Tenancy, Rent.</p>
+          <p class="story">Both dates are on the Checks tab, under your checks. When the new rent starts, change it under Money, Edit rent amount.</p>
           <div class="sheet-actions"><a class="btn btn-ghost" href="${esc(R.formPage.url)}" target="_blank" rel="noopener noreferrer">Get ${R.form}</a><button class="btn" id="rr-done">Done</button></div>`,
           d => { d.querySelector('#rr-done').onclick = closeSheet; });
       };
@@ -1070,7 +1073,7 @@ document.addEventListener('DOMContentLoaded', function() {
   // `former` records money from someone who has moved out, so it never counts as the current tenant's rent.
   function paymentSheet(p, existing, former) {
     if (!p) return;
-    const rent = former ? former.amount : parseFloat(p.tenant && p.tenant.rentAmount) || '';
+    const rent = former ? former.amount : (p.tenant && RentUKLib.rentAt(p.tenant, todayIso())) || '';
     openSheet(existing ? 'Rent payment' : former ? `Payment from ${esc(former.tenant.name || 'former tenant')}` : 'Record a payment', `
       <div class="field-row">
         ${field('pay-amount', 'Amount (£)', 'number', existing ? existing.amount : rent, 'inputmode="decimal" step="0.01" min="0"')}
@@ -1317,8 +1320,8 @@ document.addEventListener('DOMContentLoaded', function() {
           ${field('t-due', 'Due on day', 'number', t.rentDueDay || (t.leaseStart ? Number(t.leaseStart.slice(8)) : ''), 'inputmode="numeric" min="1" max="31" placeholder="1"')}
         </div>
         ${field('t-from', 'Track rent from', 'date', t.rentFrom || t.leaseStart || todayIso())}
-        ${parseFloat(t.rentAmount) > 0 ? field('t-change', 'If you change the rent, the new amount applies from', 'date', todayIso()) : ''}
-        <p class="fine">RentUK counts rent due from the tracking date and compares it with the payments you record. A rent change applies only from its date.</p>
+        ${parseFloat(t.rentAmount) > 0 ? field('t-change', 'New amount applies from', 'date', todayIso()) : ''}
+        <p class="fine">${parseFloat(t.rentAmount) > 0 ? 'A new amount counts only from its date. Fixing a mistake? Pick the date the right amount began.' : 'RentUK counts rent due from the tracking date and compares it with the payments you record.'}</p>
       </div>
       <div class="tpanel" data-panel="dep" hidden>
         <div class="field-row">
@@ -1357,23 +1360,22 @@ document.addEventListener('DOMContentLoaded', function() {
       };
       ['#t-rent', '#t-dep', '#t-dreceived', '#t-dprotected'].forEach(id => s.querySelector(id).addEventListener('input', live));
       live();
+      const change = s.querySelector('#t-change');
+      if (change) change.addEventListener('input', () => { change.dataset.touched = '1'; });
       const end = s.querySelector('#t-end-tenancy');
       if (end) end.onclick = () => endTenancySheet(p);
       s.querySelector('#t-save').onclick = () => {
         const name = s.querySelector('#t-name').value.trim();
-        if (!name) { show('who'); return sheetError(s, 'Add the tenant’s name.'); }
+        // The rent can be saved or changed before the tenant has a name (setup asks only for the rent).
+        if (!name && (t.name || !(parseFloat(s.querySelector('#t-rent').value) > 0))) { show('who'); return sheetError(s, 'Add the tenant’s name.'); }
         const due = parseInt(s.querySelector('#t-due').value, 10);
         if (s.querySelector('#t-due').value && !(due >= 1 && due <= 31)) { show('rent'); return sheetError(s, 'The due day must be between 1 and 31.'); }
         const r = read();
         if (r.depositProtected && r.depositReceived && r.depositProtected < r.depositReceived) { show('dep'); return sheetError(s, 'The protected date can’t be before the date it was received.'); }
         const oldRent = parseFloat(t.rentAmount) || 0, newRent = parseFloat(r.rentAmount) || 0;
         const changeEl = s.querySelector('#t-change');
-        let rentHistory = t.rentHistory;
-        if (oldRent > 0 && newRent !== oldRent && changeEl) {
-          const from = changeEl.value || todayIso();
-          const base = (rentHistory && rentHistory.length) ? rentHistory : [{ from: t.rentFrom || t.leaseStart || from, amount: oldRent }];
-          rentHistory = [...base.filter(x => x.from < from), { from, amount: newRent }];
-        }
+        const rentHistory = oldRent > 0 && changeEl
+          ? RentUKLib.changeRent(t, newRent, changeEl.value || todayIso(), changeEl.dataset.touched === '1') : t.rentHistory;
         p.tenant = { ...t, name, contact: s.querySelector('#t-contact').value.trim(), leaseStart: s.querySelector('#t-start').value,
           leaseEnd: s.querySelector('#t-end').value, rentAmount: newRent, rentHistory,
           rentDueDay: due || undefined, rentFrom: s.querySelector('#t-from').value || undefined,
@@ -1424,7 +1426,7 @@ document.addEventListener('DOMContentLoaded', function() {
         ${phone ? way('tel:' + phone, 'phone', 'sky', 'Call') + way('sms:' + phone, 'chat', 'indigo', 'Text') : ''}
         ${email ? way('mailto:' + email + '?subject=' + encodeURIComponent(p.name), 'mail', 'sky', 'Email') : ''}
       </div>` : '<p class="story">No phone number or email saved yet.</p>'}
-      <button class="btn btn-ghost" id="t-edit">Edit tenant details</button>`, s => {
+      <button class="btn btn-ghost" id="t-edit">Edit tenant and rent</button>`, s => {
       s.querySelector('#t-edit').onclick = () => tenantSheet(p);
     });
   }

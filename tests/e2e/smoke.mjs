@@ -701,6 +701,40 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
   });
 }
 
+for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
+  await step(`edit rent amount: works with no tenant name, and the date can be corrected (${size.width}x${size.height})`, async () => {
+    const t = await open('index.html', size, house({ tenant: { name: '', contact: '', leaseStart: '', leaseEnd: '', rentAmount: '900', rentDueDay: 1, rentFrom: '2026-10-01' } }));
+    const start = async () => { await tab(t.page, 'Money'); await t.page.click('[data-money="rent"]'); await t.page.click('[data-action="tenant-rent"]'); };
+    const tenant = async () => (await kept(t.page, 'properties'))[0].tenant;
+    await tab(t.page, 'Money'); await t.page.waitForTimeout(400);
+    assert.equal(await t.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    if (process.env.SHOTS) await t.page.screenshot({ path: join(process.env.SHOTS, `${size.width}-rent.png`) });
+    await start();
+    await t.page.waitForTimeout(400);
+    if (process.env.SHOTS) await t.page.screenshot({ path: join(process.env.SHOTS, `${size.width}-edit-rent.png`) });
+    assert.equal(await sheetFits(t.page), true);
+    await t.page.fill('#t-rent', '950');
+    await t.page.click('#t-save');
+    assert.equal(Number((await tenant()).rentAmount), 950);
+    assert.deepEqual((await tenant()).rentHistory, [{ from: '2026-10-01', amount: 900 }, { from: '2026-12-18', amount: 950 }]);
+    await start();
+    await t.page.fill('#t-change', '2026-12-01');
+    await t.page.click('#t-save');
+    assert.deepEqual((await tenant()).rentHistory, [{ from: '2026-10-01', amount: 900 }, { from: '2026-12-01', amount: 950 }]);
+    assert.match(await t.page.locator('#main').innerText(), /£2,750/, 'two months at £900 and one at £950');
+    // A payment already recorded can be corrected too.
+    await t.page.click('[data-action="add-payment"]');
+    assert.equal(Number(await t.page.inputValue('#pay-amount')), 950);
+    await t.page.click('#pay-save');
+    await t.page.locator('[data-action="payment"]').first().click();
+    await t.page.fill('#pay-amount', '940');
+    await t.page.click('#pay-save');
+    assert.deepEqual((await kept(t.page, 'payments')).map(x => x.amount), [940]);
+    assert.deepEqual(t.problems, []); assert.deepEqual(t.outside, []);
+    await t.ctx.close();
+  });
+}
+
 await step('rent increase helper: England only', async () => {
   const t = await open('index.html', null, house({ nation: 'wales' }));
   await tab(t.page, 'Money');
