@@ -282,6 +282,8 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   background: rgba(255, 255, 255, 0.85); border: 1px solid var(--glass-line); color-scheme: light; font-size: 1rem;
 }
 .field-row { display: flex; gap: 10px; }
+.sheet .field-inline { flex-direction: row; align-items: center; gap: 14px; }
+.sheet .field-inline select { flex: 1; min-width: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip { min-height: 40px; padding: 0 14px; border-radius: 999px; background: var(--tint); border: 1px solid var(--glass-line); font-weight: 600; font-size: 0.9rem; }
 .chip.on { background: var(--brand-solid); color: #fff; border-color: transparent; }
@@ -811,7 +813,7 @@ body:has(.wizard-overlay, .sheet-overlay, #chat-screen, #custom-alert) :is(#pwa-
 /* Very small phones (iPhone SE first generation): compact further; anything left can scroll rather than be cut off. */
 @media (max-height: 620px) {
   .screen { gap: 8px; }
-  .screen-money .fine, .empty-card p, .screen-property .prop-head p { display: none; }
+  .screen-money .fine:not(.keep), .empty-card p, .screen-property .prop-head p { display: none; }
   .rent-card { flex-direction: row; align-items: center; }
   .rent-card .btn { min-height: 44px; padding: 0 12px; font-size: 0.88rem; }
   .rent-card strong { font-size: 1.2rem; }

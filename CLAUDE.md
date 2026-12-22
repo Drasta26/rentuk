@@ -257,3 +257,10 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Closing setup keeps the answers in memory until it is finished or the page closes. An EPC with no rating says "add its rating". Two phone numbers give Call and Text for each (`phonesIn`).
 - `SHARD=1/4 npm run e2e` runs a quarter of the smoke steps, so four can run side by side.
 - Not tested on a real phone. Known gap: at double-size text some rows are still cramped.
+
+## Repeating costs (22 Dec 2026, version 2026-12-22.8; owner said yes to building it)
+- Add or edit a cost → "Repeats" (every month, every 3 months, every year). When a date arrives the cost is added the next time RentUK is open, with the same amount, and the Costs screen says how many were added. Never add a cost ahead of its date: the tax figures hold only costs up to today.
+- No new storage key. The newest cost of a series carries the plan (`repeat`, `nextOn`, `repeatDay`); `series` links them (`addDueRepeats`, `setRepeat`, `removeCosts` in `lib.js`). Copies have the id series + date, so the same one is never added twice.
+- Changing the newest one changes future ones. "Do this to all N of these costs" applies a change or a delete to the whole series. Deleting only the newest keeps the repeat going; "Never" stops it. A repair's cost never repeats. "Sold or no longer let?" stops them.
+- `catchUp()` runs after loading and restoring, and when the app is reopened on a new day with nothing open. It may save every list, so call it only after all lists are loaded.
+- The full-year tax estimate still counts only costs recorded so far, not repeats to come.
