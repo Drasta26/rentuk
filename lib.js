@@ -413,7 +413,7 @@
   const DOC_TYPES = {
     gas: 'Gas safety record', eicr: 'Electrical report', epc: 'Energy certificate (EPC)', tenancy: 'Tenancy agreement or terms',
     deposit: 'Deposit certificate', inventory: 'Inventory', id: 'Right to Rent / ID check', licence: 'Licence or registration',
-    insurance: 'Insurance', invoice: 'Invoice or receipt', photo: 'Photo', other: 'Other'
+    insurance: 'Insurance', invoice: 'Invoice or receipt', rent: 'Rent payment', photo: 'Photo', other: 'Other'
   };
   // Only PDFs and common photos. No HTML, SVG or other types that could run script when opened.
   const DOC_MIME = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'image/heic', 'image/heif'];
@@ -698,7 +698,7 @@
     if (exps) data.expenses = exps
       .map(e => ({ id: e.id, date: date(e.date), description: text(e.description),
         amount: parseFloat(e.amount), category: text(e.category), propertyId: idOrNull(e.propertyId),
-        ...(isSafeId(e.issueId) ? { issueId: e.issueId } : {}) }))
+        ...(isSafeId(e.issueId) ? { issueId: e.issueId } : {}), ...(isSafeId(e.docId) ? { docId: e.docId } : {}) }))
       .filter(e => Number.isFinite(e.amount));
     if (rems) data.reminders = rems.map(r => ({
       id: r.id, name: text(r.name), dueDate: date(r.dueDate), type: text(r.type),
@@ -709,7 +709,7 @@
     }));
     if (pays) data.payments = pays
       .map(x => ({ id: x.id, propertyId: idOrNull(x.propertyId), date: date(x.date), amount: parseFloat(x.amount), note: text(x.note),
-        ...(isSafeId(x.tenancyId) ? { tenancyId: x.tenancyId } : {}) }))
+        ...(isSafeId(x.tenancyId) ? { tenancyId: x.tenancyId } : {}), ...(isSafeId(x.docId) ? { docId: x.docId } : {}) }))
       .filter(x => Number.isFinite(x.amount) && x.amount >= 0 && x.date && x.propertyId);
     if (iss) data.issues = iss.map(cleanIssue).filter(i => i.propertyId);
     if (docs) data.documents = docs.map(cleanDoc).filter(d => d.propertyId && d.mime);

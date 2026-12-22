@@ -213,3 +213,11 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - `pwa.js` compares its own `?v=` tag with the service worker's `VERSION` (message `VERSION`). Phones on 2026-12-21.9 or older update the old silent way once more; the button shows from the release after this one.
 - Menu → Why RentUK? shows the version and "Check for updates".
 - Test: smoke step "a new release shows the Update button". Not tested on a real iPhone.
+
+## Uploads fill in the records (22 Dec 2026, version 2026-12-22.2; owner asked for it)
+- Add a document (`docSheet`) reads the file on the device and fills in the form; the landlord checks it and taps "Save and update" once. Never save a read figure without that tap: a misread amount would land in tax and rent records.
+- Goes to (`DOC_GOES`): invoice or insurance → Costs (or finishes a chosen open repair, which owns its one cost); rent payment → Rent; gas, EICR or EPC → that check's date (and EPC rating); deposit certificate → the tenancy's deposit fields. Tenancy agreements and agent statements are only filed. Also opened from "Add a cost" and "Record a payment".
+- Held back by default (box unticked, with a note): same amount within 7 days for that property, a check older than the one recorded, an EICR that says unsatisfactory, an agent statement. The property switches only when exactly one property's postcode is on the paper.
+- `reader.js`: `understand()` is plain logic (tests/reader.test.js); `readFile()` uses pdf.js for PDFs with text and Tesseract (English) for photos and scans, all self-hosted in `reader/` (sources and licences in its README). About 9 MB, loaded only on first use, kept by `sw.js` in `rentuk-reader-1` across releases. No CSP change, no new hosts, nothing sent. Never send a document to the relay or any AI service without the owner's yes and a privacy-notice change.
+- Costs and payments filled in this way carry `docId` ("See the document"); it survives backup and restore, though the files themselves are still not in the backup.
+- Limits: needs Safari/iOS 16.4+ or a current Chrome, Edge or Firefox (older: fill in by hand). HEIC photos open on Apple devices only. Handwriting and crumpled receipts often fail. Tested in Chromium with made-up files, not on a real phone.

@@ -292,6 +292,10 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .sheet-lead svg { color: var(--ok); }
 .stack { display: flex; flex-direction: column; gap: 10px; }
 .stack .btn { width: 100%; }
+/* Add a document: only the fields that fit the kind of paper are shown */
+.sheet .field[hidden], .sheet .field-row[hidden], .sheet .stack[hidden], .check-line[hidden], .sheet .fine[hidden], .sheet .btn[hidden] { display: none; }
+.check-line { display: flex; align-items: center; gap: 12px; min-height: 44px; font-weight: 600; color: var(--text); }
+.check-line input { width: 24px; height: 24px; flex-shrink: 0; accent-color: #4f46e5; }
 .story { color: var(--muted); line-height: 1.6; }
 .usp { list-style: none; display: flex; flex-direction: column; gap: 10px; }
 .usp li { padding: 12px 14px; border-radius: var(--radius-sm); line-height: 1.45; color: var(--muted); box-shadow: var(--glass-hi); }

@@ -1,8 +1,11 @@
 // RentUK service worker: keeps a copy of the app's own files so it opens offline.
 // It never sees user data (that stays in localStorage) and never contacts other servers.
 // Bump VERSION on every release so installed apps pick up the new files.
-const VERSION = '2026-12-22.1';
+const VERSION = '2026-12-22.2';
 const CACHE = 'rentuk-' + VERSION;
+// The document reader (about 9 MB) is fetched the first time a document is added, then kept across releases.
+// Bump this only when a file in reader/ changes.
+const READER_CACHE = 'rentuk-reader-1';
 const APP_FILES = [
   './',
   './index.html',
@@ -10,6 +13,7 @@ const APP_FILES = [
   './rules.js',
   './lib.js',
   './files.js',
+  './reader.js',
   './script.js',
   './pwa.js',
   './manifest.webmanifest',
@@ -31,7 +35,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys()
-      .then(keys => Promise.all(keys.filter(k => k.startsWith('rentuk-') && k !== CACHE).map(k => caches.delete(k))))
+      .then(keys => Promise.all(keys.filter(k => k.startsWith('rentuk-') && k !== CACHE && k !== READER_CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -46,6 +50,16 @@ self.addEventListener('message', event => {
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== self.location.origin) return;
+  if (new URL(req.url).pathname.includes('/reader/')) {
+    event.respondWith(caches.open(READER_CACHE).then(async cache => {
+      const hit = await cache.match(req);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (res.ok && res.type === 'basic') cache.put(req, res.clone()).catch(() => {}); // no room: it still works online
+      return res;
+    }));
+    return;
+  }
   event.respondWith(caches.open(CACHE).then(cache => {
     const saved = () => cache.match(req, { ignoreSearch: true })
       .then(hit => hit || (req.mode === 'navigate' ? cache.match('./index.html') : Response.error()));
