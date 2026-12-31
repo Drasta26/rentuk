@@ -43,7 +43,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // AOB reminders (dynamic)
   let aobReminders = asList(readJson(store, 'aobReminders', []), []);
-  // Rent payments the landlord has recorded (actual money received).
+  // Rent received: presumed on each due date (`auto`), or recorded by the landlord.
   let payments = asList(readJson(store, 'payments', []), []);
   // Maintenance issues (repairs) per property.
   let issues = asList(readJson(store, 'issues', []), []);
@@ -324,7 +324,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const L = ledgerFor(p);
     if (!L.tracked) return { tone: 'none', title: 'Not tracked', text: 'Set when to track rent from' };
     if (L.overdue) return { tone: 'bad', label: 'Rent overdue', title: `${money2(L.overdue)} overdue`, amount: money2(L.overdue), text: `Unpaid since ${ukDate(L.oldestUnpaid)}${L.dueToday ? `, and ${money2(L.dueToday)} more is due today` : ''}`, L };
-    if (L.dueToday) return { tone: 'warn', label: 'Rent due today', title: `${money2(L.dueToday)} due today`, amount: money2(L.dueToday), text: 'Record it when it arrives', L };
+    if (L.dueToday) return { tone: 'warn', label: 'Rent due today', title: `${money2(L.dueToday)} due today`, amount: money2(L.dueToday), text: 'Marked as not received', L };
     if (L.credit) return { tone: 'ok', title: 'Paid up', text: `${money2(L.credit)} in credit`, L };
     return { tone: 'ok', title: 'Paid up', text: L.nextDue ? `Next ${money(L.nextAmount)} due${NB}${ukDate(L.nextDue)}` : 'Nothing due', L };
   }
@@ -340,7 +340,7 @@ document.addEventListener('DOMContentLoaded', function() {
     if (p.letEnded) return out; // no longer let: only unpaid rent still matters
     const rs = rentState(p);
     if (rs.tone === 'bad') add(0, 'bad', `Rent overdue · ${rs.amount}`, `unpaid since ${ukDate(rs.L.oldestUnpaid)}`, { act: 'rent' });
-    else if (rs.L && rs.L.dueToday) add(3, 'warn', `Rent due today · ${rs.amount}`, 'record it when it arrives', { act: 'rent' }, today);
+    else if (rs.L && rs.L.dueToday) add(3, 'warn', `Rent due today · ${rs.amount}`, 'marked as not received', { act: 'rent' }, today);
     RentUKLib.sortIssues(issues.filter(i => i.propertyId === p.id && i.status !== 'done' && i.priority === 'urgent'))
       .forEach(i => add(1, 'bad', `Urgent repair: ${i.title}`, RentUKLib.ISSUE_STATUS[i.status], { act: 'repairs' }));
     const r = checksFor(p, today);
@@ -587,7 +587,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
   };
 
-  // ---- Rent: actual payments against what was due. Nothing is assumed paid. ----
+  // ---- Rent: counted as received on its due date unless the landlord says it wasn't. ----
   function rentView(p) {
     const t = p.tenant;
     const list = payments.filter(x => x.propertyId === p.id).sort((a, b) => String(b.date).localeCompare(String(a.date)));
@@ -601,18 +601,20 @@ document.addEventListener('DOMContentLoaded', function() {
       <div class="empty-card glass">
         ${chip('pound', 'indigo')}
         <h2>Track rent for ${esc(p.name)}</h2>
-        <p>Add the monthly rent and the day it is due. Then record each payment as it arrives and RentUK shows anything overdue.</p>
+        <p>Add the monthly rent and the day it is due. RentUK then counts it as received each month. Tell it only if a payment doesn’t arrive.</p>
         <button class="btn" data-action="tenant-rent">Add rent details</button>
       </div>
       ${owedLine}${list.length ? pager('payments', list, paymentRow) : ''}`;
     const rs = rentState(p), L = rs.L;
     if (!L) return `<div class="empty-card glass">${chip('pound', 'indigo')}<h2>Choose when to track from</h2>
-        <p>Set the date RentUK should start counting rent due, then record payments as they arrive.</p>
+        <p>Set the date RentUK should start counting rent due, and it is counted as received on each due date.</p>
         <button class="btn" data-action="tenant-rent">Set tracking date</button></div>`;
     const today = todayIso(), monthStart = today.slice(0, 8) + '01';
     const next = RentUKLib.nextRent(t, today);
     const thisMonthDue = RentUKLib.expectedBetween(t, monthStart, today.slice(0, 8) + '31');
     const gotMonth = RentUKLib.received(payments, monthStart, today, p.id);
+    // Nothing owed and the last rent was only presumed: the one thing the landlord may need to say is that it didn't arrive.
+    const presumed = !L.arrears && L.lastPayment && L.lastPayment.auto ? L.lastPayment : null;
     return `
       <div class="rent-card glass tone-${rs.tone}">
         <div class="grow">
@@ -620,13 +622,14 @@ document.addEventListener('DOMContentLoaded', function() {
           <strong>${esc(rs.amount || rs.title)}</strong>
           <span>${esc(rs.text)}</span>
         </div>
-        <button class="btn" data-action="add-payment">${ICON.plus}Record payment</button>
+        ${presumed ? `<button class="btn btn-ghost" data-action="payment" data-id="${esc(presumed.id)}">Not received?</button>`
+          : `<button class="btn" data-action="add-payment">${ICON.plus}Record payment</button>`}
       </div>
       <div class="stats stats-2">
         <div class="stat"><small>Due this month</small><strong>${money2(thisMonthDue)}</strong></div>
         <div class="stat"><small>Received</small><strong>${money2(gotMonth)}</strong></div>
       </div>
-      <p class="fine">Tracking from ${esc(ukDate(L.from))}.${next ? ` ${money2(next.amount)} from ${esc(ukDate(next.from))}.` : ''}</p>
+      <p class="fine">Counted as received on each due date, from ${esc(ukDate(L.from))}.${next ? ` ${money2(next.amount)} from ${esc(ukDate(next.from))}.` : ''}</p>
       <div class="more-pair">
         <button class="more-btn" data-action="tenant-rent">Edit rent amount${ICON.chevron}</button>
         ${RentUKLib.nationOf(p) === 'england' ? `<button class="more-btn" data-action="raise-rent">Raise the rent${ICON.chevron}</button>` : ''}
@@ -642,7 +645,7 @@ document.addEventListener('DOMContentLoaded', function() {
   const paymentRow = x => `
     <button class="row" data-action="payment" data-id="${esc(x.id)}">
       ${chip('pound', 'sky', 'ichip-sm')}
-      <span class="row-text"><strong>${esc(ukDate(x.date))}</strong><small>${esc([x.note || 'Rent payment', formerName(x)].filter(Boolean).join(' · '))}</small></span>
+      <span class="row-text"><strong>${esc(ukDate(x.date))}</strong><small>${esc([x.note || (x.auto ? 'Counted as received' : 'Rent payment'), formerName(x)].filter(Boolean).join(' · '))}</small></span>
       <span class="amount amount-in">+${money2(x.amount)}</span>
     </button>`;
 
@@ -816,7 +819,7 @@ document.addEventListener('DOMContentLoaded', function() {
       const amountNow = () => Math.round(parseFloat($('#dc-amount').value) * 100) / 100;
       const olderCheck = () => { const had = (p.compliance || {})[type.value], d = $('#dc-date').value; return goes() === 'check' && d && /^\d{4}-/.test(String(had)) && had > d ? had : ''; };
       const already = () => reader && (goes() === 'cost' ? reader.alreadyRecorded(expenses, p.id, amountNow(), $('#dc-date').value)
-        : goes() === 'rent' ? reader.alreadyRecorded(payments, p.id, amountNow(), $('#dc-date').value) : null);
+        : goes() === 'rent' ? reader.alreadyRecorded(payments.filter(x => !x.auto), p.id, amountNow(), $('#dc-date').value) : null);
       const LINE = { cost: 'Add to Costs', rent: 'Record as rent received', deposit: 'Update the deposit details' };
       const show = () => {
         const g = goes(), repairs = issues.filter(i => i.propertyId === p.id && !(i.status === 'done' && i.cost != null));
@@ -912,7 +915,7 @@ document.addEventListener('DOMContentLoaded', function() {
           syncRepairCost(p, issue);
           expenses.find(e => e.issueId === issue.id).docId = doc.id;
         } else if (g === 'cost') expenses.push({ id: Date.now(), date, description, amount, category: $('#dc-cat').value, propertyId: p.id, docId: doc.id });
-        else if (g === 'rent') payments.push({ id: 'pay_' + Date.now(), propertyId: p.id, date, amount, note: '', docId: doc.id, ...(former ? { tenancyId: former.tenant.id } : {}) });
+        else if (g === 'rent') addPayment({ id: 'pay_' + Date.now(), propertyId: p.id, date, amount, note: '', docId: doc.id, ...(former ? { tenancyId: former.tenant.id } : {}) });
         else if (g === 'check') {
           p.compliance = { ...(p.compliance || {}), [type.value]: date, ...(type.value === 'epc' && $('#dc-epc').value ? { epcRating: $('#dc-epc').value } : {}) };
           if (type.value === 'eicr') { if ($('#dc-next').value) p.compliance.eicrNext = $('#dc-next').value; else delete p.compliance.eicrNext; }
@@ -1105,6 +1108,25 @@ document.addEventListener('DOMContentLoaded', function() {
     });
   }
 
+  // Presumed rent: one tap says it didn't arrive. Nothing is lost, as "Record payment" puts it back.
+  function presumedSheet(p, x) {
+    openSheet('Rent received?', `
+      <p class="story"><strong>${money2(x.amount)}</strong> due on <strong>${esc(ukDate(x.date))}</strong> is counted as received. If it arrived, there is nothing to do.</p>
+      <button class="btn" id="pr-no">It didn’t arrive</button>
+      <button class="btn btn-ghost" id="pr-edit">A different amount or date</button>`, s => {
+      s.querySelector('#pr-no').onclick = () => { payments = payments.filter(y => y !== x); saveData(); closeSheet(); screen = 'money'; moneyView = 'rent'; render(); };
+      s.querySelector('#pr-edit').onclick = () => paymentSheet(p, x);
+    });
+  }
+  // Add rent the landlord recorded. It replaces the presumed payment for that month, so nothing counts twice.
+  function addPayment(x) {
+    const p = properties.find(y => y && y.id === x.propertyId);
+    // With rent still owed, new money is catching up on it, so this month's rent stays counted.
+    const guess = x.tenancyId || (p && p.tenant && RentUKLib.currentLedger(p, payments, todayIso()).arrears) ? null
+      : RentUKLib.presumedFor(payments, x.propertyId, x.date);
+    payments = [...payments.filter(y => y !== guess), x];
+  }
+
   // `former` records money from someone who has moved out, so it never counts as the current tenant's rent.
   function paymentSheet(p, existing, former) {
     if (!p) return;
@@ -1134,8 +1156,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const note = s.querySelector('#pay-note').value.trim();
         if (!(amount > 0) || !date) return sheetError(s, 'Add the amount and the date it arrived.');
         if (date > todayIso()) return sheetError(s, 'The date can’t be in the future.');
-        if (existing) { Object.assign(existing, { amount, date, note }); moveTo(s, '#pay-prop', existing); }
-        else payments.push({ id: 'pay_' + Date.now(), propertyId: p.id, date, amount, note, ...(former ? { tenancyId: former.tenant.id } : {}) });
+        if (existing) { Object.assign(existing, { amount, date, note }); delete existing.auto; moveTo(s, '#pay-prop', existing); }
+        else addPayment({ id: 'pay_' + Date.now(), propertyId: p.id, date, amount, note, ...(former ? { tenancyId: former.tenant.id } : {}) });
         saveData(); closeSheet(); screen = 'money'; moneyView = 'rent'; render();
       };
     });
@@ -1227,7 +1249,7 @@ document.addEventListener('DOMContentLoaded', function() {
       report: reportSheet,
       doc: () => docOpenSheet(p, documents.find(x => String(x.id) === t.dataset.id)),
       issue: () => issueSheet(p, issues.find(x => String(x.id) === t.dataset.id)),
-      payment: () => paymentSheet(p, payments.find(x => String(x.id) === t.dataset.id)),
+      payment: () => { const x = payments.find(y => String(y.id) === t.dataset.id); return x && x.auto ? presumedSheet(p, x) : paymentSheet(p, x); },
       expense: () => expenseSheet(p, expenses.find(x => String(x.id) === t.dataset.id)),
       'add-date': () => dateSheet(),
       idea: () => dateSheet(null, null, t.dataset.name),
@@ -1471,7 +1493,7 @@ document.addEventListener('DOMContentLoaded', function() {
         ${field('t-from', 'Track rent from', 'date', t.rentFrom || t.leaseStart || todayIso())}
         ${hasRent ? `<label class="check-line" for="t-fix"><input id="t-fix" type="checkbox"><span>I’m fixing a wrong amount</span></label>
         ${field('t-change', 'New amount applies from', 'date', next ? next.from : todayIso())}` : ''}
-        <p class="fine" id="t-rent-note">${hasRent ? (next ? `The rent is ${money2(rentNow)} now. ` : '') + 'A new amount counts only from its date. Tick the box if the old amount was never right.' : 'RentUK counts rent due from the tracking date and compares it with the payments you record.'}</p>
+        <p class="fine" id="t-rent-note">${hasRent ? (next ? `The rent is ${money2(rentNow)} now. ` : '') + 'A new amount counts only from its date. Tick the box if the old amount was never right.' : 'RentUK counts the rent as received on each due date from the tracking date.'}</p>
       </div>
       <div class="tpanel" data-panel="dep" hidden>
         <div class="field-row">
@@ -1557,6 +1579,7 @@ document.addEventListener('DOMContentLoaded', function() {
           depositAmount: r.depositAmount === '' ? undefined : String(Math.max(0, parseFloat(r.depositAmount) || 0)),
           depositScheme: s.querySelector('#t-scheme').value.trim() || undefined, depositRef: s.querySelector('#t-ref').value.trim() || undefined,
           depositReceived: r.depositReceived || undefined, depositProtected: r.depositProtected || undefined };
+        payments = RentUKLib.rentEdited(p, t, payments, todayIso());
         // Fewer taps: a protected deposit ticks the deposit check; recording a deposit of £0 marks it not applicable.
         const comp = { ...(p.compliance || {}) };
         const depNow = RentUKLib.depositCheck(nation, r, todayIso());
@@ -1589,6 +1612,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (endedOn > todayIso()) return sheetError(s, 'The date can’t be in the future. End the tenancy once the tenant has left.');
         if (t.leaseStart && endedOn < t.leaseStart) return sheetError(s, `The end can’t be before the tenancy started (${ukDate(t.leaseStart)}).`);
         Object.assign(p, RentUKLib.endTenancy(p, endedOn, 'ten_' + Date.now()));
+        payments = payments.filter(x => !(x.auto && x.propertyId === p.id && x.date > endedOn)); // they had already left
         saveData(); closeSheet(); render();
       };
     });
@@ -1899,7 +1923,7 @@ document.addEventListener('DOMContentLoaded', function() {
         <tr class="sub"><td>Tax on that at 20% / 40% / 45%${est.credit ? ', after the credit' : ''}</td><td class="n">${money(est.taxAt.basic)} / ${money(est.taxAt.higher)} / ${money(est.taxAt.additional)}</td></tr>
       </table>
       <p class="meta">${est.mtd.due ? `Making Tax Digital likely applies from ${esc(est.mtd.from)}, as this year’s rent is over ${money(est.mtd.over)}. It applies sooner if an earlier year was over the limit.` : 'Making Tax Digital is not triggered by this rent alone.'}</p>` : ''}
-      <p class="note">Made with RentUK from the payments and costs recorded in the app; these are not audited accounts. Mortgage interest is listed but not counted in costs: it gives a 20% tax credit instead.${est ? ' The estimate leaves out other income, joint ownership, the personal allowance and HMRC’s other limits on that credit.' : ''} A guide, not tax advice: check with HMRC or an accountant.</p>`;
+      <p class="note">Made with RentUK from the payments and costs recorded in the app; these are not audited accounts. Rent is counted as received on its due date unless the landlord changed it. Mortgage interest is listed but not counted in costs: it gives a 20% tax credit instead.${est ? ' The estimate leaves out other income, joint ownership, the personal allowance and HMRC’s other limits on that credit.' : ''} A guide, not tax advice: check with HMRC or an accountant.</p>`;
   }
 
   // Ways to support RentUK: fund it, share it, follow along. Never nagging, never guilt.
@@ -2295,7 +2319,18 @@ document.addEventListener('DOMContentLoaded', function() {
       // Tenancies ended before payments could name a former tenant need an id for that.
       ((p && p.pastTenants) || []).forEach((x, i) => { if (x && !x.id) { x.id = `ten_${Date.now()}_${i}`; changed = true; } });
     });
+    if (collectRents()) changed = true;
     if (changed && !isDemo) saveLocalData();
+  }
+  // Rent that has fallen due is counted as received. Also runs on every save, so a new or changed tenancy is up to date.
+  function collectRents() {
+    let changed = false;
+    properties.forEach(p => {
+      const was = p && p.tenant && p.tenant.rentCollectedTo, got = RentUKLib.collectRent(p, payments, todayIso());
+      payments.push(...got);
+      if (got.length || (p && p.tenant && p.tenant.rentCollectedTo !== was)) changed = true;
+    });
+    return changed;
   }
 
   // Save local data
@@ -2325,6 +2360,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // Save data (this device only)
   function saveData() {
+    collectRents();
     saveLocalData();
     scheduleAutoBackup();
     setTimeout(maybeRemindBackup, 600);
@@ -2704,7 +2740,7 @@ document.addEventListener('DOMContentLoaded', function() {
   function exportLedgerCsv(startYear) {
     const ty = RentUKLib.taxYear(startYear);
     const rows = RentUKLib.ledgerRows(properties, payments, expenses, ty.start, ty.end);
-    if (rows.length < 2) { showCustomAlert(`Nothing recorded for tax year ${ty.label}. Record rent payments or add costs first.`, 'Nothing yet'); return; }
+    if (rows.length < 2) { showCustomAlert(`Nothing recorded for tax year ${ty.label}. Add the rent or some costs first.`, 'Nothing yet'); return; }
     const blob = new Blob([RentUKLib.buildCsv(rows)], { type: 'text/csv' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -2825,7 +2861,7 @@ document.addEventListener('DOMContentLoaded', function() {
     return `<h1>${list.length > 1 ? 'Portfolio report' : 'Property report'}</h1>
       <p class="meta">Prepared ${esc(ukDate(today))} with RentUK from the owner’s own records.</p>
       ${sections}
-      <p class="note">Figures are the payments and costs recorded in RentUK, not audited accounts. Compliance statuses reflect what the owner recorded against official guidance checked on ${esc(RentUKLib.RULES_VERIFIED)}; they are not legal advice or a guarantee of compliance.</p>`;
+      <p class="note">Figures are the payments and costs recorded in RentUK, not audited accounts. Rent is counted as received on its due date unless the landlord changed it. Compliance statuses reflect what the owner recorded against official guidance checked on ${esc(RentUKLib.RULES_VERIFIED)}; they are not legal advice or a guarantee of compliance.</p>`;
   }
 
   // Shows a print-ready document inside the app (report and move-in pack), with Back, Print and Share.

@@ -252,7 +252,7 @@
   }
 
   // ---- Rent tracking: what was due, what was actually received, and any arrears ----
-  // Only payments the landlord records count as received. Nothing is guessed.
+  // Rent is presumed received on its due date (collectRent adds the payment, marked `auto`), unless the landlord says it wasn't.
   function monthDue(y, m, day) {
     const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
     return new Date(Date.UTC(y, m, Math.min(day, last))).toISOString().slice(0, 10);
@@ -409,6 +409,48 @@
       nextDue, nextAmount: nextDue ? rentAt(t, nextDue) : 0, lastPayment, dueCount: dues.length
     };
   }
+  // Rent that has fallen due since the last look is added as received, so the landlord does nothing in a normal month.
+  // `tenant.rentCollectedTo` is the last day already looked at: rent the landlord marks as not received is never added back.
+  // Only what is still owed for that month is added (rent paid early counts), and older arrears are left alone.
+  // Changes `p.tenant.rentCollectedTo`; returns the payments to add.
+  function collectRent(p, payments, todayIso) {
+    const t = p && p.tenant, start = rentFromOf(t);
+    if (!t || p.letEnded || !(parseFloat(t.rentAmount) > 0) || !start) return [];
+    // Tenancies saved before this existed start from today: rent already shown as unpaid stays that way.
+    const done = date(t.rentCollectedTo) || addDays(todayIso, -1);
+    const added = presumeRent(p, payments, start > done ? start : addDays(done, 1), todayIso);
+    if (!t.rentCollectedTo || t.rentCollectedTo < todayIso) t.rentCollectedTo = todayIso;
+    return added;
+  }
+  function presumeRent(p, payments, fromIso, toIso) {
+    const list = (payments || []).filter(x => x && x.date <= toIso), added = [];
+    dueDates(fromIso, toIso, dueDayOf(p.tenant)).forEach(d => {
+      const id = `rent_${p.id}_${d}`;
+      const amount = Math.round(Math.min(rentAt(p.tenant, d), currentLedger(p, [...list, ...added], d).balance) * 100) / 100;
+      if (amount > 0.004 && !list.some(x => x.id === id)) added.push({ id, propertyId: p.id, date: d, amount, note: '', auto: true });
+    });
+    return added;
+  }
+  // After the tenancy is edited: presumed rent follows a corrected amount and start date, and a tracking date set
+  // for the first time or moved earlier counts the months since as received. Returns the new payments list.
+  function rentEdited(p, old, payments, todayIso) {
+    const t = p.tenant, from = rentFromOf(t), before = parseFloat(old && old.rentAmount) > 0 ? rentFromOf(old) : null;
+    let list = (payments || []).filter(x => !(x.auto && x.propertyId === p.id && !x.tenancyId && before && from && from > before && x.date >= before && x.date < from))
+      .map(x => x.auto && x.propertyId === p.id && before && x.date >= before && x.amount === rentAt(old, x.date) && rentAt(t, x.date) !== x.amount
+        ? { ...x, amount: rentAt(t, x.date) } : x);
+    if (!from || !(parseFloat(t.rentAmount) > 0) || p.letEnded) return list;
+    if (!before) t.rentCollectedTo = addDays(from, -1);
+    else if (from < before) list = [...list, ...presumeRent(p, list, from, before <= todayIso ? addDays(before, -1) : todayIso)];
+    return [...list, ...collectRent(p, list, todayIso)];
+  }
+  // The landlord records what really arrived: it takes the place of the presumed payment for that month.
+  const RENT_MATCH_DAYS = 20;
+  function presumedFor(payments, propertyId, dateIso) {
+    const gap = x => Math.abs(daysBetween(x.date, dateIso));
+    return (payments || []).filter(x => x && x.auto && x.propertyId === propertyId && gap(x) <= RENT_MATCH_DAYS)
+      .sort((a, b) => gap(a) - gap(b))[0] || null;
+  }
+
   // Former tenants of one property who still owe rent, newest first, unless the landlord has stopped chasing it.
   // Payments with no name on them belong to a former tenant only until the next tenancy's rent starts.
   function pastArrears(p, payments, todayIso) {
@@ -429,7 +471,9 @@
     const checks = {}; // kept with the past tenancy, so an ending made by mistake can be undone in full
     PER_TENANCY_KEYS.forEach(k => { if (compliance[k] !== undefined) checks[k] = compliance[k]; delete compliance[k]; });
     // A tenancy that was brought back keeps its id, so payments already marked with it still count.
-    return { ...p, tenant: null, compliance, pastTenants: [{ ...p.tenant, id: p.tenant.id || id, endedOn, checks }, ...(p.pastTenants || [])].slice(0, 50) };
+    // Brought back later, its rent is collected again from the day it was ended.
+    const seen = p.tenant.rentCollectedTo > endedOn ? { rentCollectedTo: endedOn } : {};
+    return { ...p, tenant: null, compliance, pastTenants: [{ ...p.tenant, ...seen, id: p.tenant.id || id, endedOn, checks }, ...(p.pastTenants || [])].slice(0, 50) };
   }
   // The tenancy that ended last (only while nobody else has moved in).
   function lastEnded(p) {
@@ -548,7 +592,7 @@
     const name = id => { const p = (properties || []).find(x => x.id === id); return p ? p.name : 'Unknown property'; };
     const inRange = d => date(d) && d >= fromIso && d <= toIso;
     const rows = [
-      ...(payments || []).filter(x => inRange(x.date)).map(x => [x.date, name(x.propertyId), 'Rent received', 'Rent', x.note || 'Rent payment', (Number(x.amount) || 0).toFixed(2), '20']),
+      ...(payments || []).filter(x => inRange(x.date)).map(x => [x.date, name(x.propertyId), 'Rent received', 'Rent', x.note || (x.auto ? 'Rent, counted as received on its due date' : 'Rent payment'), (Number(x.amount) || 0).toFixed(2), '20']),
       ...(expenses || []).filter(e => inRange(e.date)).map(e => [e.date, name(e.propertyId), 'Cost', e.category || 'other', e.description || '', (-(Number(e.amount) || 0)).toFixed(2), String(sa105Box(e.category || 'other'))])
     ].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1]));
     return [['Date', 'Property', 'Type', 'Category', 'Description', 'Amount (GBP)', 'SA105 box'], ...rows];
@@ -689,7 +733,7 @@
     const tenant = (name, rent, startAgo) => ({
       name, contact: '07700 900' + String(100 + name.length) + ', ' + name.split(' ')[0].toLowerCase() + '@example.com',
       leaseStart: ago(startAgo), leaseEnd: addDays(ago(startAgo), 365), rentAmount: String(rent),
-      rentDueDay: 1, rentFrom: ago(Math.min(startAgo, 95))
+      rentDueDay: 1, rentFrom: ago(Math.min(startAgo, 95)), rentCollectedTo: todayIso
     });
     const properties = [
       { id: 'demo_maple', name: 'Maple Court flat (demo)', address: '1 Example Road, Sampletown', nation: 'england',
@@ -718,13 +762,13 @@
       { id: 4, name: 'Insurance Renewal', dueDate: addDays(todayIso, 25), type: 'insurance', completed: false, propertyId: null }
     ];
     const aobReminders = [{ id: 9100, name: 'Check smoke alarms', dueDate: addDays(todayIso, 9), completed: false, propertyId: 'demo_oak' }];
-    // Made-up rent payments: Maple and Oak paid in full, Station Road missed the latest month.
+    // Made-up rent: Maple and Oak counted as received, Station Road marked as not received for the latest month.
     const payments = [];
     properties.forEach((p, pi) => {
       const dues = dueDates(p.tenant.rentFrom, todayIso, 1);
       dues.forEach((d, i) => {
         if (p.id === 'demo_station' && i === dues.length - 1) return;
-        payments.push({ id: 9200 + pi * 20 + i, propertyId: p.id, date: addDays(d, pi), amount: Number(p.tenant.rentAmount), note: 'Bank transfer' });
+        payments.push({ id: 9200 + pi * 20 + i, propertyId: p.id, date: d, amount: Number(p.tenant.rentAmount), note: '', auto: true });
       });
     });
     const issues = [
@@ -764,6 +808,7 @@
       rentAmount: Number.isFinite(rent) && rent >= 0 ? String(rent) : '',
       ...(day >= 1 && day <= 31 ? { rentDueDay: day } : {}),
       ...(date(t.rentFrom) ? { rentFrom: t.rentFrom } : {}),
+      ...(date(t.rentCollectedTo) ? { rentCollectedTo: t.rentCollectedTo } : {}),
       ...(Number.isFinite(parseFloat(t.depositAmount)) && parseFloat(t.depositAmount) >= 0 ? { depositAmount: String(parseFloat(t.depositAmount)) } : {}),
       ...(t.depositScheme ? { depositScheme: text(t.depositScheme) } : {}),
       ...(t.depositRef ? { depositRef: text(t.depositRef) } : {}),
@@ -820,7 +865,7 @@
     }));
     if (pays) data.payments = pays
       .map(x => ({ id: x.id, propertyId: idOrNull(x.propertyId), date: date(x.date), amount: parseFloat(x.amount), note: text(x.note),
-        ...(isSafeId(x.tenancyId) ? { tenancyId: x.tenancyId } : {}), ...(isSafeId(x.docId) ? { docId: x.docId } : {}) }))
+        ...(isSafeId(x.tenancyId) ? { tenancyId: x.tenancyId } : {}), ...(isSafeId(x.docId) ? { docId: x.docId } : {}), ...(x.auto === true ? { auto: true } : {}) }))
       .filter(x => Number.isFinite(x.amount) && x.amount >= 0 && x.date && x.propertyId);
     if (iss) data.issues = iss.map(cleanIssue).filter(i => i.propertyId);
     if (docs) data.documents = docs.map(cleanDoc).filter(d => d.propertyId && d.mime);
@@ -1002,7 +1047,7 @@
       .replace(/\s+(?=(?:0|\+)\d{9})/g, ', '); // two numbers with only a space between them
     return [...new Set((rest.match(/\+?\d[\d\s()-]{6,}\d/g) || []).map(n => n.replace(/[^\d+]/g, '')).filter(n => n.length <= 15))].slice(0, 4);
   }
-  const RentUKLib = { REPEATS, REPEAT_MAX, nextRepeat, repeatDates, setRepeat, stopRepeat, seriesOf, addDueRepeats, removeCosts, newestOf, phonesIn, correctRent, nextRent, lastEnded, reopenTenancy, currentLedger, RENT_INCREASE: RULES.RENT_INCREASE, rentRises, earliestRentRise, tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, changeRent, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
+  const RentUKLib = { collectRent, rentEdited, presumedFor, REPEATS, REPEAT_MAX, nextRepeat, repeatDates, setRepeat, stopRepeat, seriesOf, addDueRepeats, removeCosts, newestOf, phonesIn, correctRent, nextRent, lastEnded, reopenTenancy, currentLedger, RENT_INCREASE: RULES.RENT_INCREASE, rentRises, earliestRentRise, tenanciesOf, pastArrears, endTenancy, PER_TENANCY_KEYS, isLockedBackup, lockBackup, unlockBackup, changeRent, rentAt, expectedBetween, monthlyRule, DOC_TYPES, DOC_MIME, MAX_DOC_BYTES, docFileOk, cleanDoc, depositCheck, addWorkingDays, cleanTenant, STATUS_LABEL, EPC_BANDS, NATION_ITEMS, RULES_VERIFIED: RULES.VERIFIED, rulesAgeDays, UPCOMING: n => (RULES.NATION_RULES[n] || RULES.NATION_RULES.england).upcoming, buildCsv, ledgerRows, ISSUE_STATUS, ISSUE_PRIORITY, sortIssues, issueSummary, cleanIssue, dueDates, rentLedger, received, dueDayOf, NATIONS, nationOf, datesFor, backupDue, BACKUP_EVERY_DAYS, autoBackupState, autoBackupShouldWrite, thanksDue, escapeHtml, isSafeId, validateBackup, readJson, writeAll, DATA_KEYS, clearAll, erasedElsewhere, contactWays, asList,
     COMPLIANCE_ITEMS, complianceScore, cleanCompliance,
     taxYearStart, taxYear, rentalEstimate, taxSummary, taxYearsWithData, sa105Box, SA105_BOXES, SA105_VERIFIED, mtdTotals, buildXlsx, crc32, buildIcs, demoData, MAX_BACKUP_BYTES: 5 * 1024 * 1024 };
 
