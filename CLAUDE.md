@@ -247,7 +247,7 @@ Build rules: local-first storage; no analytics, trackers, ad networks or data-le
 - Deleting a payment, cost, repair or date asks first (`confirmDelete`); Cancel reopens the form. Never delete on one tap.
 - Rent due today shows amber "due today" and is overdue from the next day (`dueToday` and `overdue` from `rentLedger`; `arrears` is still the sum of both). Nothing is due before the tenancy starts (`rentFromOf`).
 - "I'm fixing a wrong amount" on the Rent tab uses `correctRent` (replaces the amount for its whole time); a real change still uses `changeRent`. Show the rent in force with `rentAt(t, today)`, never `rentAmount`, which can be a rise that has not started. `nextRent` gives a planned change.
-- Correcting the tenancy start also moves the tracking date and due day when they came from it. Rent can't be saved blank.
+- Correcting the tenancy start also moves the tracking date and due day when they came from it. Rent can't be saved blank. The rent tab asks only for amount and due day (owner, 2 Jan 2027): no tracking or "applies from" dates. A changed amount counts from today; "The old amount was a mistake" shows only once the amount is changed.
 - A tenancy ended by mistake can be brought back (`reopenTenancy`) until someone new moves in. `endTenancy` keeps the per-tenant checks on the past tenancy (`checks`) and keeps an existing tenancy id. An end date before the start is refused.
 - Costs, payments and repairs can be moved to another property (`moveField`, `moveTo`); an attached document moves too. A repair and its cost stay in step both ways.
 - Costs: more than £0, rounded to pence, not in the future. A deposit check goes back to "not recorded" when a deposit is added after "none", or its protected date is removed.

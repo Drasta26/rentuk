@@ -1490,10 +1490,8 @@ document.addEventListener('DOMContentLoaded', function() {
           ${field('t-rent', 'Monthly rent (£)', 'number', t.rentAmount, 'inputmode="decimal" min="0" step="0.01"')}
           ${field('t-due', 'Due on day', 'number', t.rentDueDay || (t.leaseStart ? Number(t.leaseStart.slice(8)) : ''), 'inputmode="numeric" min="1" max="31" placeholder="1"')}
         </div>
-        ${field('t-from', 'Track rent from', 'date', t.rentFrom || t.leaseStart || todayIso())}
-        ${hasRent ? `<label class="check-line" for="t-fix"><input id="t-fix" type="checkbox"><span>I’m fixing a wrong amount</span></label>
-        ${field('t-change', 'New amount applies from', 'date', next ? next.from : todayIso())}` : ''}
-        <p class="fine" id="t-rent-note">${hasRent ? (next ? `The rent is ${money2(rentNow)} now. ` : '') + 'A new amount counts only from its date. Tick the box if the old amount was never right.' : 'RentUK counts the rent as received on each due date from the tracking date.'}</p>
+        ${hasRent ? '<label class="check-line" for="t-fix" hidden><input id="t-fix" type="checkbox"><span>The old amount was a mistake</span></label>' : ''}
+        <p class="fine" id="t-rent-note">${hasRent ? (next ? `The rent is ${money2(rentNow)} now.` : '') : 'Counted as received on each due date.'}</p>
       </div>
       <div class="tpanel" data-panel="dep" hidden>
         <div class="field-row">
@@ -1532,27 +1530,30 @@ document.addEventListener('DOMContentLoaded', function() {
       };
       ['#t-rent', '#t-dep', '#t-dreceived', '#t-dprotected'].forEach(id => s.querySelector(id).addEventListener('input', live));
       live();
-      const change = s.querySelector('#t-change');
-      if (change) change.addEventListener('input', () => { change.dataset.touched = '1'; });
-      // Fixing a wrong amount replaces it for its whole time, so there is no start date to pick.
-      const fix = s.querySelector('#t-fix');
-      if (fix) fix.onchange = () => {
-        s.querySelector('[for="t-change"]').hidden = fix.checked;
-        s.querySelector('#t-rent-note').textContent = fix.checked ? `Replaces ${money2(rentNow)} for as long as it was recorded, so past months and tax are worked out again.${next ? ` The change on ${ukDate(next.from)} stays.` : ''}`
-          : 'A new amount counts only from its date. Tick the box if the old amount was never right.';
-        if (next) s.querySelector('#t-rent').value = fix.checked ? rentNow : t.rentAmount;
-        live();
-      };
-      // A new tenancy that starts soon, or began in the last month, is tracked from its first day.
+      // Only a changed amount raises a question: was the old one simply wrong? Otherwise it counts from today.
+      const fix = s.querySelector('#t-fix'), rentEl = s.querySelector('#t-rent');
+      if (fix) {
+        const note = s.querySelector('#t-rent-note'), was = note.textContent;
+        const explain = () => {
+          const v = parseFloat(rentEl.value), changed = v > 0 && v !== parseFloat(t.rentAmount);
+          s.querySelector('[for="t-fix"]').hidden = !changed;
+          if (!changed) fix.checked = false;
+          note.textContent = !changed ? was : fix.checked ? 'Past months and tax are worked out again.' : 'Counts from today. Past months stay the same.';
+        };
+        rentEl.addEventListener('input', explain);
+        fix.onchange = explain;
+      }
+      // Rent is tracked without asking. A new tenancy that starts soon, or began in the last month, is tracked from its first day.
       // An older start is left alone: counting from it would show every past month as unpaid.
       // Correcting the start later moves both the tracking date and the due day, if they came from it.
-      const start = s.querySelector('#t-start'), from = s.querySelector('#t-from'), dueEl = s.querySelector('#t-due');
-      [from, dueEl].forEach(el => el.addEventListener('input', () => { el.dataset.touched = '1'; }));
+      const start = s.querySelector('#t-start'), dueEl = s.querySelector('#t-due');
+      dueEl.addEventListener('input', () => { dueEl.dataset.touched = '1'; });
       const startDay = t.leaseStart ? Number(t.leaseStart.slice(8)) : 0;
+      let rentFrom = t.rentFrom || t.leaseStart || todayIso();
       start.addEventListener('input', () => {
         if (!start.value) return;
-        if (!from.dataset.touched && t.leaseStart && t.rentFrom === t.leaseStart) from.value = start.value;
-        else if (!from.dataset.touched && !t.leaseStart) from.value = daysFrom(start.value) >= -31 ? start.value : t.rentFrom || todayIso();
+        if (t.leaseStart && t.rentFrom === t.leaseStart) rentFrom = start.value;
+        else if (!t.leaseStart) rentFrom = daysFrom(start.value) >= -31 ? start.value : t.rentFrom || todayIso();
         if (!dueEl.dataset.touched && (!t.rentDueDay || t.rentDueDay === startDay)) dueEl.value = Number(start.value.slice(8));
       });
       if (undo) s.querySelector('#t-undo').onclick = () => { Object.assign(p, RentUKLib.reopenTenancy(p)); saveData(); closeSheet(); render(); };
@@ -1567,15 +1568,14 @@ document.addEventListener('DOMContentLoaded', function() {
         const r = read();
         if (r.depositProtected && r.depositReceived && r.depositProtected < r.depositReceived) { show('dep'); return sheetError(s, 'The protected date can’t be before the date it was received.'); }
         const oldRent = parseFloat(t.rentAmount) || 0, newRent = parseFloat(r.rentAmount) || 0;
-        const changeEl = s.querySelector('#t-change');
         if (hasRent && !(newRent > 0)) { show('rent'); return sheetError(s, 'Add the monthly rent. If the tenant has left, use End tenancy.'); }
         const fixed = fix && fix.checked && newRent > 0 ? RentUKLib.correctRent(t, newRent, todayIso()) : null;
-        const rentHistory = fixed ? fixed.rentHistory : oldRent > 0 && changeEl
-          ? RentUKLib.changeRent(t, newRent, changeEl.value || todayIso(), changeEl.dataset.touched === '1') : t.rentHistory;
+        const rentHistory = fixed ? fixed.rentHistory : oldRent > 0
+          ? RentUKLib.changeRent(t, newRent, next ? next.from : todayIso()) : t.rentHistory;
         const raised = newRent > rentNow && !fixed;
         p.tenant = { ...t, name, contact: s.querySelector('#t-contact').value.trim(), leaseStart: s.querySelector('#t-start').value,
           leaseEnd: s.querySelector('#t-end').value, rentAmount: fixed ? fixed.rentAmount : newRent, rentHistory,
-          rentDueDay: due || undefined, rentFrom: s.querySelector('#t-from').value || undefined,
+          rentDueDay: due || undefined, rentFrom,
           depositAmount: r.depositAmount === '' ? undefined : String(Math.max(0, parseFloat(r.depositAmount) || 0)),
           depositScheme: s.querySelector('#t-scheme').value.trim() || undefined, depositRef: s.querySelector('#t-ref').value.trim() || undefined,
           depositReceived: r.depositReceived || undefined, depositProtected: r.depositProtected || undefined };
