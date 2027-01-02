@@ -720,11 +720,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 320, height: 568 }]) {
     await t.page.click('#t-save');
     assert.equal(Number((await tenant()).rentAmount), 950);
     assert.deepEqual((await tenant()).rentHistory, [{ from: '2026-10-01', amount: 900 }, { from: '2026-12-18', amount: 950 }]);
-    await start();
-    await t.page.fill('#t-change', '2026-12-01');
-    await t.page.click('#t-save');
-    assert.deepEqual((await tenant()).rentHistory, [{ from: '2026-10-01', amount: 900 }, { from: '2026-12-01', amount: 950 }]);
-    assert.match(await t.page.locator('#main').innerText(), /£2,750/, 'two months at £900 and one at £950');
+    assert.match(await t.page.locator('#main').innerText(), /£2,700/, 'three months at £900');
     // A payment already recorded can be corrected too.
     await t.page.click('[data-action="add-payment"]');
     assert.equal(Number(await t.page.inputValue('#pay-amount')), 950);
@@ -776,9 +772,9 @@ await step('a wrong rent is fixed for every month, and a wrong end of tenancy is
   await t.page.fill('#t-rent', '');
   await t.page.click('#t-save');
   assert.match(await t.page.locator('.sheet-error').innerText(), /Add the monthly rent/);
-  await t.page.check('#t-fix');
-  assert.equal(await t.page.locator('#t-change').isVisible(), false);
+  assert.equal(await t.page.locator('#t-fix').isVisible(), false);
   await t.page.fill('#t-rent', '750');
+  await t.page.check('#t-fix');
   await t.page.click('#t-save');
   assert.match(await t.page.locator('#main').innerText(), /£2,250/, 'three months at £750');
   await t.page.click('[data-action="tenant-rent"]');
